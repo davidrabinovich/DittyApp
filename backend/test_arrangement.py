@@ -13,6 +13,34 @@ LONG = "we went to see the show and then we walked across the street and got som
 
 
 class Arrangement(unittest.TestCase):
+    def test_saints_repeats_the_call_on_the_connected_answer(self):
+        from arrangement import arrange_clip
+
+        cases = [
+            ("lev ate a lot of ziti then went to universal and puked on the simpsons ride",
+             "lev ate a lot of ziti"),
+            ("we went to see the show and drove home before the rain came",
+             "we went to see the show"),
+        ]
+        score_layout = score("saints")
+        sizes = list(map(len, score_layout[2]))
+        for text, opening in cases:
+            with self.subTest(text=text):
+                layout, lines = arrange_clip("saints", plan(text, sizes), text)
+                self.assertEqual(layout, score_layout)
+                self.assertEqual([[w.text for w in line] for line in lines[:2]],
+                                 [opening.split()] * 2)
+                self.assertEqual([w.text for line in lines[1:] for w in line],
+                                 text.split())
+                with patch("singer.synth", return_value=np.zeros(SR)):
+                    _, words = render("saints", text)
+                call = words[:len(opening.split())]
+                answer = words[len(call):2 * len(call)]
+                self.assertLess(
+                    max(b["start"] - a["start"] for a, b in itertools.pairwise(answer)),
+                    max(b["start"] - a["start"] for a, b in itertools.pairwise(call)),
+                )
+
     def test_short_clips_fill_time_with_lyrics_across_catalog(self):
         for song in SONGS:
             with self.subTest(song=song), patch("singer.synth", return_value=np.zeros(SR)):

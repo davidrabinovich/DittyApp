@@ -239,12 +239,11 @@ def vocal_level(voice):
 
 
 def render(song, text):
-    from arrangement import arrange, fill_short_clip, lyric_limit
+    from arrangement import arrange_clip, lyric_limit
     from music import instrumental
 
     lines = plan(text, list(map(len, score(song)[2])), max_syllables=lyric_limit(song))
-    arrangement, lines = arrange(song, lines)
-    arrangement, lines = fill_short_clip(arrangement, lines, text)
+    arrangement, lines = arrange_clip(song, lines, text)
     bpm, _, phrases = arrangement
     mix = instrumental(song, arrangement).astype(float)
     vox = np.zeros(len(mix))

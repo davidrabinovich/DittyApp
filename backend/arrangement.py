@@ -16,6 +16,14 @@ EDITS = {
     "row": {3: (0, 1, 4), 4: (0, 2, 3, 4)},
 }
 STANDARD = {3: (0, 1, 3)}
+CONNECTORS = {"and", "but", "then", "because", "while", "when", "although", "so", "yet", "or"}
+UNFINISHED = {"a", "an", "the", "of", "to", "with", "from", "for", "at", "in", "on"}
+
+
+def written_words(lines):
+    # The planner repeats by reference, so even identical words typed at
+    # different positions remain distinct.
+    return list({id(word): word for line in lines for word in line}.values())
 
 
 def lyric_limit(song):
@@ -128,11 +136,9 @@ def fill_short_clip(layout, lines, text):
         return layout, lines
 
     # Repeated words in the planner are references to the original word.
-    original = list({id(word): word for line in lines for word in line}.values())
+    original = written_words(lines)
     syllables = list(accumulate(len(word.syllables) for word in original))
     pauses = boundary_scores(text)
-    connectors = {"and", "but", "then", "because", "while", "when", "although", "so", "yet", "or"}
-    unfinished = {"a", "an", "the", "of", "to", "with", "from", "for", "at", "in", "on"}
     best = None
     for phrase_count in range(1, min(3, len(phrases))):
         opening = phrases[:phrase_count]
@@ -147,12 +153,12 @@ def fill_short_clip(layout, lines, text):
             if not complete and (end < 2 or load < notes * 0.45):
                 continue
             before = original[end - 1].text.lower()
-            if not complete and before in unfinished | connectors:
+            if not complete and before in UNFINISHED | CONNECTORS:
                 continue
             boundary = pauses.get(end, 0)
             if complete:
                 boundary = 0.65
-            elif original[end].text.lower() in connectors:
+            elif original[end].text.lower() in CONNECTORS:
                 boundary += 0.7
             for copies in range(1, 9):
                 seconds = 240 * (len(chords) + copies * bars) / bpm
@@ -186,3 +192,43 @@ def fill_short_clip(layout, lines, text):
     ]
     extended = bpm, chords[:bars] * copies + chords, repeated_phrases + ending
     return extended, refrain_lines * copies + lines
+
+
+def saints_response(lines, text):
+    """Use Saints' scored call, connected answer, and two ending phrases."""
+    layout = score("saints")
+    call, answer, *ending = layout[2]
+    words = written_words(lines)
+    syllables = list(accumulate(len(word.syllables) for word in words))
+    pauses = boundary_scores(text)
+    choices = []
+    for end in range(2, len(words) - 1):
+        count = syllables[end - 1]
+        if count > min(len(call), len(answer)) + 1:
+            break
+        if count < 5 or words[end - 1].text.lower() in UNFINISHED | CONNECTORS:
+            continue
+        connector = words[end].text.lower() in CONNECTORS
+        pause = pauses[end]
+        if not connector and pause < 0.7:
+            continue
+        if syllables[-1] - count > sum(map(len, ending)) + len(ending):
+            continue
+        tail = distribute([words[end:]], ending)
+        if any(sum(len(w.syllables) for w in line) > len(notes) + 1
+               for line, notes in zip(tail, ending, strict=True)):
+            continue
+        quality = pause + 0.75 * connector - 0.12 * abs(count - 7)
+        choices.append((quality, end, tail))
+    if choices:
+        _, end, tail = max(choices, key=lambda candidate: candidate[0])
+        return layout, [words[:end], words[:end], *tail]
+
+
+def arrange_clip(song, lines, text):
+    if song == "saints":
+        response = saints_response(lines, text)
+        if response is not None:
+            return response
+    layout, lines = arrange(song, lines)
+    return fill_short_clip(layout, lines, text)
