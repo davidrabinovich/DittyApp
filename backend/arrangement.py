@@ -1,0 +1,188 @@
+"""Fit complete lyric lines to consecutive musical phrases."""
+
+from functools import lru_cache
+from itertools import accumulate, chain, pairwise
+
+from prosody import boundary_scores
+from scores import score
+
+# Musical edits retain a recognizable opening and the resolving cadence.
+# Each selected phrase carries its original bars and harmony.
+EDITS = {
+    "saints": {3: (0, 2, 3)},
+    "twinkle": {4: (0, 1, 2, 5), 5: (0, 1, 2, 4, 5)},
+    "jingle": {4: (4, 5, 6, 7), 6: (0, 1, 4, 5, 6, 7)},
+    "jacques": {3: (0, 1, 4), 4: (0, 1, 2, 4)},
+    "row": {3: (0, 1, 4), 4: (0, 2, 3, 4)},
+}
+STANDARD = {3: (0, 1, 3)}
+
+
+def lyric_limit(song):
+    bpm, chords, phrases = score(song)
+    # Budget one syllable per note and allow one subdivision in phrases
+    # with room on a held note. Fast tunes also need time for consonants.
+    note_budget = sum(len(phrase) + any(d >= 1.5 for _, d, _ in phrase)
+                      for phrase in phrases)
+    seconds = min(20, 240 * len(chords) / bpm)
+    return min(note_budget, int(seconds * 2.85))
+
+
+def cut(song, count):
+    bpm, chords, phrases = score(song)
+    choices = EDITS.get(song, STANDARD)
+    indices = next((idx for n, idx in choices.items() if n >= count), None)
+    if indices is None:
+        return bpm, chords, phrases
+    # Saints has a pickup. Removing its second eight beats keeps its later
+    # off-beat phrases and IV chord aligned with the bar grid.
+    first_bar = [int(p[0][0] // 4) for p in phrases] + [len(chords)]
+    sections = []
+    bars = []
+    for i in indices:
+        shift = 4 * (first_bar[i] - len(bars))
+        sections.append([(a - shift, d, k) for a, d, k in phrases[i]])
+        bars.extend(chords[first_bar[i] : first_bar[i + 1]])
+    return bpm, bars, sections
+
+
+def distribute(lines, phrases):
+    """Preserve existing boundaries where possible, balancing syllables per beat."""
+    words = list(chain.from_iterable(lines))
+    boundaries = set(accumulate(map(len, lines)))
+    syllables = list(accumulate((len(w.syllables) for w in words), initial=0))
+    beats = [sum(note[1] for note in phrase) for phrase in phrases]
+    density = syllables[-1] / sum(beats)
+    counts = [len(phrase) for phrase in phrases]
+    # Prefer a complete, syllable-for-note setting when the word ends align.
+    if set(accumulate(counts)).issubset(syllables) and sum(counts) == syllables[-1]:
+        ends = [0] + [syllables.index(n) for n in accumulate(counts)]
+        return [words[a:b] for a, b in pairwise(ends)]
+    if len(lines) == len(phrases) and all(
+        sum(len(w.syllables) for w in line) <= min(1.7 * density * span, len(notes) + 1)
+        for line, span, notes in zip(lines, beats, phrases, strict=True)
+    ):
+        return lines
+
+    @lru_cache(None)
+    def best(i, start):
+        if i == len(phrases):
+            return (0, []) if start == len(words) else (float("inf"), [])
+        choice = float("inf"), []
+        for j in range(start + 1, len(words) - (len(phrases) - i - 1) + 1):
+            cost, tail = best(i + 1, j)
+            load = syllables[j] - syllables[start]
+            cost += (load - density * beats[i]) ** 2
+            cost += 2 * max(0, load - counts[i]) ** 2
+            if j not in boundaries:
+                cost += 6
+                if words[j - 1].text.lower() in (
+                    "and",
+                    "the",
+                    "of",
+                    "to",
+                    "a",
+                    "with",
+                    "at",
+                ):
+                    cost += 18
+            if cost < choice[0]:
+                choice = cost, [words[start:j], *tail]
+        return choice
+
+    return best(0, 0)[1]
+
+
+def arrange(song, lines):
+    # Short, standalone hooks need fewer repetitions than a full verse.
+    # The planner reuses a line object only for an automatic repetition.
+    # Keep every word the writer actually supplied, even repeated lines.
+    if all(line is lines[0] for line in lines):
+        limit = (
+            3
+            if song not in ("jingle", "twinkle")
+            and sum(len(w.syllables) for w in lines[0]) <= 5
+            else 4
+        )
+        lines = lines[:limit]
+    total = sum(len(w.syllables) for line in lines for w in line)
+    count = len(lines)
+    for size in EDITS.get(song, STANDARD):
+        _, _, candidate = cut(song, size)
+        if (
+            abs(sum(map(len, candidate)) - total) <= 1
+            and size <= sum(map(len, lines))
+            and total >= 20
+        ):
+            count = size
+            break
+    bpm, chords, phrases = cut(song, count)
+    lines = distribute(lines, phrases)
+    return (bpm, chords, phrases), lines
+
+
+def fill_short_clip(layout, lines, text):
+    """Add intact opening measures, leaving the original ending in place."""
+    bpm, chords, phrases = layout
+    if 240 * len(chords) / bpm >= 17:
+        return layout, lines
+
+    # Repeated words in the planner are references to the original word.
+    original = list({id(word): word for line in lines for word in line}.values())
+    syllables = list(accumulate(len(word.syllables) for word in original))
+    pauses = boundary_scores(text)
+    connectors = {"and", "but", "then", "because", "while", "when", "although", "so", "yet", "or"}
+    unfinished = {"a", "an", "the", "of", "to", "with", "from", "for", "at", "in", "on"}
+    best = None
+    for phrase_count in range(1, min(3, len(phrases))):
+        opening = phrases[:phrase_count]
+        bars = int(phrases[phrase_count][0][0] // 4)
+        notes = sum(map(len, opening))
+        for end, load in enumerate(syllables, 1):
+            complete = end == len(original)
+            if load > notes + phrase_count:
+                break
+            if end < phrase_count:
+                continue
+            if not complete and (end < 2 or load < notes * 0.45):
+                continue
+            before = original[end - 1].text.lower()
+            if not complete and before in unfinished | connectors:
+                continue
+            boundary = pauses.get(end, 0)
+            if complete:
+                boundary = 0.65
+            elif original[end].text.lower() in connectors:
+                boundary += 0.7
+            for copies in range(1, 9):
+                seconds = 240 * (len(chords) + copies * bars) / bpm
+                if seconds > 22:
+                    break
+                if seconds < 17:
+                    continue
+                cost = (
+                    abs(seconds - 18.5) * 0.35
+                    + max(0, seconds - 20)
+                    + copies * 0.24
+                    + abs(load - notes) / notes
+                    - boundary * 2
+                )
+                if best is None or cost < best[0]:
+                    best = cost, opening, bars, original[:end], copies
+
+    if best is None:
+        return layout, lines
+    _, opening, bars, refrain, copies = best
+    refrain_lines = distribute([refrain], opening)
+    repeated_phrases = [
+        [(at + 4 * bars * i, length, pitch) for at, length, pitch in phrase]
+        for i in range(copies)
+        for phrase in opening
+    ]
+    offset = 4 * bars * copies
+    ending = [
+        [(at + offset, length, pitch) for at, length, pitch in phrase]
+        for phrase in phrases
+    ]
+    extended = bpm, chords[:bars] * copies + chords, repeated_phrases + ending
+    return extended, refrain_lines * copies + lines

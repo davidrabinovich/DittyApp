@@ -5,3 +5,7 @@ dist
 .env
 frontend/public/songs/*
 !frontend/public/songs/.gitkeep
+
+.venv/
+__pycache__/
+backend/models/
