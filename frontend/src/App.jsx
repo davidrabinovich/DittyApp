@@ -3,14 +3,51 @@ import { MediaBackground, MediaControls } from './Media.jsx'
 import { useMedia } from './useMedia.js'
 import Stage from './Stage'
 import { exportVideo } from './exportVideo.js'
+import { betaServerKey, onPhone, previewSource, requestJson, shareVideo } from './phone.js'
+import { betaOrigin } from './betaOrigin.js'
 
 export default function App() {
+  const [server, setServer] = useState(() => onPhone ? localStorage.getItem(betaServerKey) : null)
+  const [setupError, setSetupError] = useState('')
+
+  if (onPhone && !server) return <main>
+    <form onSubmit={event => {
+      event.preventDefault()
+      try {
+        const url = betaOrigin(new FormData(event.currentTarget).get('server'))
+        localStorage.setItem(betaServerKey, url)
+        setServer(url)
+      } catch (error) {
+        setSetupError(error.message)
+      }
+    }}>
+      <label>
+        PC Wi-Fi address
+        <input className="server-address" name="server" inputMode="decimal"
+          placeholder="192.168.1.10" autoCapitalize="none" autoCorrect="off" required />
+      </label>
+      <button>Connect to Ditty</button>
+      {setupError && <p role="alert">{setupError}</p>}
+    </form>
+  </main>
+
+  function changeServer() {
+    localStorage.removeItem(betaServerKey)
+    setSetupError('')
+    setServer(null)
+  }
+
+  return <Editor changeServer={onPhone ? changeServer : null} />
+}
+
+function Editor({ changeServer }) {
   const media = useMedia()
   const player = useRef(null)
   const [duration, setDuration] = useState(20)
   const [videoInfo, setVideoInfo] = useState({})
   const videoLength = videoInfo.url === media.urls[0] ? videoInfo.length || 0 : 0
   const preview = useRef(null)
+  const previewRequest = useRef(0)
   const [previewing, setPreviewing] = useState(false)
   const [songs, setSongs] = useState([])
   const [tune, setTune] = useState('')
@@ -27,13 +64,16 @@ export default function App() {
     const controller = new AbortController()
     async function load() {
       try {
-        const response = await fetch('/api/songs?details=1', { signal: controller.signal })
-        if (!response.ok) throw new Error()
-        const choices = Object.entries(await response.json())
+        const choices = Object.entries(await requestJson('/api/songs?details=1', {
+          signal: controller.signal,
+        }))
+        if (controller.signal.aborted) return
         setSongs(choices)
         setTune(choices[0]?.[0] ?? '')
       } catch {
-        if (!controller.signal.aborted) setError('Could not load songs. Refresh to try again.')
+        if (!controller.signal.aborted) setError(onPhone
+          ? 'Could not reach Ditty on your PC. Start the beta server, join the same Wi-Fi, then reopen Ditty.'
+          : 'Could not load songs. Refresh to try again.')
       }
     }
     load()
@@ -41,6 +81,7 @@ export default function App() {
   }, [])
 
   function stopPreview() {
+    previewRequest.current += 1
     preview.current.pause()
     setPreviewing(false)
   }
@@ -55,11 +96,14 @@ export default function App() {
     player.current.pause()
     setError('')
     setPreviewing(true)
-    audio.src = '/api/preview/' + encodeURIComponent(slug)
+    const request = ++previewRequest.current
     try {
+      const src = await previewSource(slug)
+      if (request !== previewRequest.current) return
+      audio.src = src
       await audio.play()
     } catch (e) {
-      if (e.name !== 'AbortError') {
+      if (request === previewRequest.current && e.name !== 'AbortError') {
         setPreviewing(false)
         setError('Could not preview this tune.')
       }
@@ -76,21 +120,12 @@ export default function App() {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch('/api/sing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      })
-      if (!response.ok) {
-        setError(response.status === 400 ? await response.text() : 'Could not render this song.')
-        return
-      }
-      const track = await response.json()
+      const track = await requestJson('/api/sing', { body: data })
       audio.src = track.audio
       setSong(track)
       await audio.play()
     } catch (e) {
-      setError(e.name === 'NotAllowedError' ? 'Press play to listen.' : 'Could not play the song.')
+      setError(e.name === 'NotAllowedError' ? 'Press play to listen.' : e.message || 'Could not play the song.')
     } finally {
       setBusy(false)
     }
@@ -105,6 +140,10 @@ export default function App() {
     setExporting(true)
     try {
       const { blob, extension } = await exportVideo({ song, media, onProgress: setExportProgress })
+      if (onPhone) {
+        await shareVideo(blob, extension)
+        return
+      }
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -183,6 +222,8 @@ export default function App() {
         {busy ? 'Making your song…' : <><span aria-hidden="true">▶</span> Sing</>}
       </button>
       {error && <p role="alert">{error}</p>}
+      {changeServer && <button type="button" className="preview-toggle"
+        onClick={changeServer} disabled={busy || exporting}>Change PC address</button>}
     </form>
   </main>
 }

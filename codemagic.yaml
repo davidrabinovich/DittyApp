@@ -1,0 +1,40 @@
+workflows:
+  ditty-ios-testflight:
+    name: Ditty iPhone Wi-Fi Beta
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      xcode: latest
+      node: 22
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.davidrabinovich.ditty
+    scripts:
+      - name: Build and sync the iPhone editor
+        script: |
+          set -eu
+          cd "$CM_BUILD_DIR/frontend"
+          npm ci
+          npm run lint
+          node --test src/*.test.js
+          npm run build
+          npx cap sync ios
+      - name: Sign and archive
+        script: |
+          set -eu
+          cd "$CM_BUILD_DIR/frontend/ios/App"
+          project=App.xcodeproj
+          : "${PROJECT_BUILD_NUMBER:?Missing Codemagic project build number}"
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $PROJECT_BUILD_NUMBER;/g" "$project/project.pbxproj"
+          xcode-project use-profiles --project "$project"
+          xcode-project build-ipa --project "$project" --scheme App
+    artifacts:
+      - "**/*.ipa"
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

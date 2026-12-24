@@ -28,12 +28,14 @@ The editor shows a syllable limit that varies by tune. Lyrics must also fit with
 
 ## iPhone first
 
-Build the first native shell with [Capacitor](https://capacitorjs.com/docs/ios) and reuse the editor. Use the system photo picker and app-private file storage for photos, GIFs, video and draft settings. The current browser prototype stores the selected media locally in IndexedDB. It shows the cut in playback and keeps the original file intact.
+The Capacitor iPhone beta bundles the editor. Selected media stays on the phone, and exported videos open in the iOS share sheet. The beta sends lyrics and the selected tune to the Windows singing engine on the same private Wi-Fi.
+
+Start the engine from the repository root with `.venv\Scripts\python backend\app.py --lan-host <PC-Wi-Fi-IPv4>`. Enter the PC's Wi-Fi address during the beta app's first launch. The phone and PC must stay on the same network, and the app needs local network access.
 
 The browser prototype can create a downloadable video containing the song, lyric animation, selected background and watermark. Recording runs in real time. Keep the page open while it is being made. The format depends on browser recording support. The iPhone app and its video saving and sharing still need device validation.
 
 For a phone-only build, move the singing pipeline behind a native interface. Bundle the supported voice and instrument assets, run inference and audio synthesis on the phone, and return the same audio and word timing data to the editor. Validate render time, memory use, supported formats and airplane-mode playback on the iPhone before expanding to Android. Keep account creation out of the app.
 
-Windows can remain the development environment for the shared UI. Use a macOS builder for the signed iOS build. Once the GitHub branch is authorized for publication, connect it to the existing Apple Developer setup, register Ditty's bundle ID, create its App Store Connect record and deliver the signed build to internal testers through [TestFlight](https://developer.apple.com/documentation/xcode/distributing-your-xcode-cloud-builds-through-testflight). Confirm the Apple team and build service before configuring this project. Add the Android target after the iPhone playback and storage paths are proven.
+The `ditty-ios-testflight` Codemagic workflow builds on macOS using the existing `codemagic` Apple integration. Add this repository to the same Codemagic team as MicroSets. Register `com.davidrabinovich.ditty` with Apple, create a separate iOS app record under that bundle ID, and make its App Store signing profile available to Codemagic. Run the workflow manually on the approved branch. After the upload processes, add the build to an internal TestFlight group under the Ditty app record. Add the Android target after the iPhone playback and storage paths are proven.
 
 Imported GIFs use the same picker as photos. For online discovery, a separate search tab could use GIPHY with an app API key and provider attribution. GIPHY requires direct client requests and disallows storing copies of its media, so confirm export and offline-use rights before offering those assets as editable clip backgrounds. A library licensed for downloads and video reuse can support the local-only workflow.

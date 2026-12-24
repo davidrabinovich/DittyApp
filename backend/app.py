@@ -1,5 +1,7 @@
 import base64
+from argparse import ArgumentParser
 from io import BytesIO
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 from arrangement import lyric_limit
@@ -69,5 +71,11 @@ def sing():
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser(description="Run the Ditty editor and singing engine.")
+    parser.add_argument("--lan-host", type=IPv4Address, help="Private Wi-Fi IPv4 address for phone testing.")
+    args = parser.parse_args()
+    private_ranges = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    if args.lan_host and not any(args.lan_host in IPv4Network(cidr) for cidr in private_ranges):
+        parser.error("--lan-host must be the PC's private Wi-Fi IPv4 address.")
     voice()
-    serve(app, host="127.0.0.1", port=5192, threads=1)
+    serve(app, host=str(args.lan_host or "127.0.0.1"), port=5192, threads=1)

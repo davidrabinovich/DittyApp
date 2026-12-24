@@ -67,7 +67,7 @@ audio { margin-top: 14px; width: 100%; height: 44px }
 h1 { display: flex; align-items: center; gap: 12px; font-size: 42px; letter-spacing: -2px; margin: 0 0 32px }
 h1 svg { width: 37px; color: #c4ff67 }
 label { display: block; color: #dddde1; font-weight: 650; margin-bottom: 20px }
-select, textarea, button {
+select, textarea, button, .server-address {
   width: 100%; padding: 14px; margin-top: 8px; border: 1px solid #39393c;
   border-radius: 12px; background: #1c1c20; font: 400 16px/1.4 'DM Sans Variable', sans-serif;
 }
