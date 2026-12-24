@@ -171,7 +171,7 @@ def accompaniment(song, arrangement):
         "kit": {"programs": {9: 0}, "events": sorted(e for e in events if e[2] == 9)},
         "mix": {
             "leadLevel": LEAD_LEVELS.get(song, 0.91),
-            "kitLevel": 0.64 if style == "orchestra" else 0.8,
+            "kitLevel": 0.48 if style == "orchestra" else 0.6,
             "softenLead": style == "brass",
         },
     }
@@ -201,7 +201,7 @@ def mix_stems(lead, harmony, kit, settings):
     )
     for side, ms in enumerate((13, 22)):
         delay = round(ms * RATE / 1000)
-        band[delay:, side] += 0.27 * room[:-delay]
+        band[delay:, side] += 0.18 * room[:-delay]
     band[-1200:] *= np.linspace(1, 0, 1200)[:, None]
     band *= 0.135 / band.std()
     return band, lead

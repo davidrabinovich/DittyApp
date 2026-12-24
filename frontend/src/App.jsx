@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MediaBackground, MediaControls } from './Media.jsx'
 import { useMedia } from './useMedia.js'
 import Stage from './Stage'
+import { runForegroundExport } from './foregroundVideo.js'
 import { exportVideo } from './exportVideo.js'
 import { listTunes, onPhone, previewSource, renderSong, shareVideo } from './phone.js'
 import { saveVideoToPhotos } from './nativePhotos.js'
@@ -19,17 +20,17 @@ export default function App() {
   const [tune, setTune] = useState('')
   const lyricLimit = songs.find(([id]) => id === tune)?.[1].maxSyllables
   const [song, setSong] = useState(null)
-  const [stage, setStage] = useState('')
+  const [videoProgress, setVideoProgress] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
-  const [importingMedia, setImportingMedia] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [videoResult, setVideoResult] = useState(null)
   const [videoAction, setVideoAction] = useState('')
   const [savedToPhotos, setSavedToPhotos] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const playerMenu = useRef(null)
+  const makingVideo = onPhone && busy
 
   useEffect(() => () => {
     if (videoResult) URL.revokeObjectURL(videoResult.url)
@@ -94,7 +95,6 @@ export default function App() {
 
   async function sing(event) {
     event.preventDefault()
-    if (importingMedia) return
     stopPreview()
     const data = Object.fromEntries(new FormData(event.currentTarget))
     const audio = player.current
@@ -103,7 +103,7 @@ export default function App() {
     setBusy(true)
     setError('')
     setSavedToPhotos(false)
-    setStage('Preparing your song')
+    setVideoProgress(0)
     let context
     try {
       if (onPhone) {
@@ -111,12 +111,15 @@ export default function App() {
         // Unlock Web Audio during the tap while song generation runs independently.
         void context.resume().catch(() => {})
       }
-      const track = await renderSong(data, setStage)
+      const track = await renderSong(data, (_, progress) => setVideoProgress(progress), onPhone ? document : undefined)
       if (onPhone) {
-        setExportProgress(0)
-        setExporting(true)
-        const video = await exportVideo({
-          song: track, media, context, mp4Only: true, onProgress: setExportProgress,
+        setVideoProgress(0.55)
+        const video = await runForegroundExport(document, signal => {
+          setVideoProgress(0.55)
+          return exportVideo({
+            song: track, media, context, signal, mp4Only: true,
+            onProgress: progress => setVideoProgress(0.55 + 0.44 * progress),
+          })
         })
         setVideoResult({ ...video, url: URL.createObjectURL(video.blob) })
         return
@@ -183,7 +186,7 @@ export default function App() {
   }
 
   return <main>
-    <section aria-label="Lyric player" hidden={!!videoResult}>
+    <section aria-label="Lyric player" hidden={!!videoResult || makingVideo}>
       <Stage song={previewing ? null : song} player={player} busy={busy}>
         <MediaBackground media={media} player={player} song={!previewing && song} duration={song ? duration : 20}
           onVideoLength={length => setVideoInfo({ url: media.urls[0], length })} />
@@ -195,9 +198,9 @@ export default function App() {
             event.currentTarget.playbackRate = playbackRate
           }} onPlay={stopPreview} />
         {!onPhone && <details className="player-options" ref={playerMenu}>
-          <summary aria-label="Playback options">⋮</summary>
+          <summary aria-label="Playback options">â‹®</summary>
           <div className="player-menu">
-            <button type="button" onClick={saveVideo} disabled={busy || exporting || importingMedia}>Download</button>
+            <button type="button" onClick={saveVideo} disabled={busy || exporting}>Download</button>
             <label>Playback speed
               <select value={playbackRate} onChange={event => {
                 const rate = Number(event.target.value)
@@ -205,7 +208,7 @@ export default function App() {
                 setPlaybackRate(rate)
                 playerMenu.current.open = false
               }}>
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}Ã—</option>)}
               </select>
             </label>
           </div>
@@ -213,19 +216,26 @@ export default function App() {
       </div>
       <audio className="preview" ref={preview} onEnded={stopPreview} />
       {exporting && <p role="status">
-        {onPhone ? 'Making video…' : 'Preparing download…'} {Math.round(exportProgress * 100)}%
+        Preparing download… {Math.round(exportProgress * 100)}%
       </p>}
     </section>
+    {makingVideo && <section className="video-progress" aria-labelledby="making-video-title">
+      <h1 id="making-video-title">Making your video</h1>
+      <progress aria-labelledby="making-video-title" aria-describedby="video-progress-note"
+        max={100} value={Math.floor(videoProgress * 100)} />
+      <p id="video-progress-note">Keep Ditty open for the fastest finish. If you leave, work resumes when you return.
+        An interrupted recording starts again from the beginning of the video.</p>
+    </section>}
     {videoResult && <section className="video-result" aria-label="Finished video">
       <video controls playsInline controlsList="nodownload noplaybackrate"
         src={videoResult.url} aria-label="Your Ditty video"
         onLoadedMetadata={event => setDuration(event.currentTarget.duration)} />
       <div className="video-actions">
         <button type="button" onClick={() => finishVideo('save')} disabled={!!videoAction || savedToPhotos}>
-          {videoAction === 'save' ? 'Saving…' : savedToPhotos ? 'Saved to Photos' : 'Save to Photos'}
+          {videoAction === 'save' ? 'Savingâ€¦' : savedToPhotos ? 'Saved to Photos' : 'Save to Photos'}
         </button>
         <button type="button" className="secondary-action" onClick={() => finishVideo('share')} disabled={!!videoAction}>
-          {videoAction === 'share' ? 'Opening share sheet…' : 'Share video'}
+          {videoAction === 'share' ? 'Opening share sheetâ€¦' : 'Share video'}
         </button>
         <button type="button" className="secondary-action" onClick={discardVideo} disabled={!!videoAction}>
           {savedToPhotos ? 'Done' : 'Discard video'}
@@ -234,7 +244,7 @@ export default function App() {
       {savedToPhotos && <span className="sr-only" role="status">Video saved to Photos.</span>}
       {error && <p role="alert">{error}</p>}
     </section>}
-    <form onSubmit={sing} hidden={!!videoResult}>
+    <form onSubmit={sing} hidden={!!videoResult || makingVideo}>
       <h1><svg viewBox="0 0 40 40" aria-hidden="true">
         <path d="M4 18v5M12 10v21M20 5v30M28 13v14M36 17v6"
           fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
@@ -243,7 +253,7 @@ export default function App() {
         <label htmlFor="song">Song</label>
         <button type="button" className="preview-toggle" onClick={togglePreview}
           disabled={busy || exporting || !songs.length}>
-          <span aria-hidden="true">{previewing ? '■' : '▶'}</span>
+          <span aria-hidden="true">{previewing ? 'â– ' : 'â–¶'}</span>
           {previewing ? 'Stop' : 'Preview tune'}
         </button>
       </div>
@@ -255,16 +265,16 @@ export default function App() {
         {songs.map(([id, { title }]) => <option key={id} value={id}>{title}</option>)}
       </select>
       <label>Lyrics
-        <textarea name="text" required maxLength={180} disabled={busy || exporting}
+        <textarea name="text" required maxLength={240} disabled={busy || exporting}
           aria-describedby={lyricLimit ? 'lyric-limit' : undefined}
-          placeholder="Type your own words…" rows={4} />
+          placeholder="Type your own wordsâ€¦" rows={4} />
         {lyricLimit && <small id="lyric-limit">Up to {lyricLimit} syllables for this tune</small>}
       </label>
       <MediaControls media={media} duration={song ? duration : 20} timingKnown={!!song} videoLength={videoLength}
-        disabled={busy || exporting} importing={importingMedia} setImporting={setImportingMedia} />
-      <button disabled={busy || exporting || importingMedia || !songs.length}>
-        {busy ? (onPhone ? (exporting ? 'Making your video…' : stage + '…') : 'Making your song…') :
-          onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}
+        disabled={busy || exporting} />
+      <button disabled={busy || exporting || !songs.length}>
+        {busy ? 'Making your song…' :
+          onPhone ? 'Make video' : <><span aria-hidden="true">â–¶</span> Sing</>}
       </button>
       {error && <p role="alert">{error}</p>}
     </form>

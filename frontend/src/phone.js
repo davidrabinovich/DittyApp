@@ -18,10 +18,10 @@ export async function listTunes(signal) {
   return engine.readLocalTunes()
 }
 
-export async function renderSong(body, onStage) {
+export async function renderSong(body, onStage, visibility) {
   if (!onPhone) return browserRequest('/api/sing', { body })
   const engine = await import('./offline/engine.js')
-  return engine.singLocally(body, onStage)
+  return engine.singLocally(body, onStage, visibility)
 }
 
 export async function previewSource(song) {

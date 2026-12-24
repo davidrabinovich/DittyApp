@@ -150,6 +150,8 @@ function fillShortClip(score, lines, pauses, connectors, unfinished) {
       if (load > notes + count) break
       if (end < count || (!complete && (end < 2 || load < notes * 0.45))) continue
       if (!complete && unfinished.has(words[end - 1].text.toLowerCase())) continue
+      // Keep spelled refrains such as E I E I O together.
+      if (!complete && words[end - 1].text.length === 1 && words[end].text.length === 1) continue
       const boundary = complete ? 0.65 : pauses[end] + 0.7 * Number(connectors.has(words[end].text.toLowerCase()))
       for (let copies = 1; copies <= 8; copies++) {
         const seconds = 240 * (chords.length + copies * bars) / bpm
@@ -208,7 +210,7 @@ function fit(syllables, originalNotes) {
     notes.splice(chosen, 1, [start, length / 2, pitch], [start + length / 2, length / 2, pitch])
   }
   const [at, length, pitch] = final(notes)
-  if (syllables.length > 1 && final(syllables).includes('ə') &&
+  if (syllables.length > 1 && (final(syllables).includes('ə') || final(syllables).trim() === 'i') &&
       !syllables.at(-2).endsWith(' ') && length > 1.35) {
     const release = Math.min(0.9, length * 0.4)
     const head = fit(syllables.slice(0, -1), [...notes.slice(0, -1), [at, length - release, pitch]])
@@ -261,6 +263,13 @@ export function planClip(catalog, song, text, pronounce) {
   const sizes = entry.score.phrases.map(phrase => phrase.length)
   const planned = lyricLines(text, matches, words, sizes, pauses)
   const { score, lines } = arrange(song, entry, planned, words, pauses, catalog.pauseModel)
+  // Repeat a complete tiny hook on long phrases instead of stretching a single vowel for seconds.
+  if (count <= 2) {
+    score.phrases.forEach((phrase, i) => {
+      const seconds = sum(phrase.map(note => note[1])) * 60 / score.bpm
+      if (seconds > 3 && phrase.length >= 2 * count) lines[i] = repeat(words, 2)
+    })
+  }
   const round = value => Number(value.toFixed(6))
   const cues = []
   const groups = score.phrases.map((phrase, i) => {

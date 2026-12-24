@@ -155,6 +155,9 @@ def fill_short_clip(layout, lines, text):
             before = original[end - 1].text.lower()
             if not complete and before in UNFINISHED | CONNECTORS:
                 continue
+            # Keep spelled refrains such as E I E I O together.
+            if not complete and len(before) == 1 and len(original[end].text) == 1:
+                continue
             boundary = pauses.get(end, 0)
             if complete:
                 boundary = 0.65
@@ -231,4 +234,13 @@ def arrange_clip(song, lines, text):
         if response is not None:
             return response
     layout, lines = arrange(song, lines)
-    return fill_short_clip(layout, lines, text)
+    layout, lines = fill_short_clip(layout, lines, text)
+    words = written_words(lines)
+    count = sum(len(word.syllables) for word in words)
+    if count <= 2:
+        bpm, _, phrases = layout
+        for i, phrase in enumerate(phrases):
+            seconds = sum(note[1] for note in phrase) * 60 / bpm
+            if seconds > 3 and len(phrase) >= 2 * count:
+                lines[i] = words * 2
+    return layout, lines

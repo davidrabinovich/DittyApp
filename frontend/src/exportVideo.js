@@ -119,6 +119,7 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
   const mimeType = formats.find(type => MediaRecorder.isTypeSupported(type))
   if (!mimeType) throw new Error('This browser cannot record a supported video format.')
 
+  const limit = (task, stage, ms) => withDeadline(task, stage, ms, { signal })
   const audioContext = context ?? new AudioContext()
   const source = audioContext.createBufferSource()
   const destination = audioContext.createMediaStreamDestination()
@@ -130,6 +131,7 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
   let recorder
   let stream
   let frameId
+  let sourceStarted = false
   let items = []
   const abort = () => {
     if (recorder?.state !== 'inactive') recorder?.stop()
@@ -137,24 +139,24 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
   signal?.addEventListener('abort', abort, { once: true })
   try {
     if (audioContext.state !== 'running') {
-      await withDeadline(audioContext.resume(), 'Starting audio', 10_000)
+      await limit(audioContext.resume(), 'Starting audio', 10_000)
     }
     // Decode the generated WAV directly. No media-element preload or play events.
     const readSong = async () => {
       const data = song.blob ?? await fetch(song.audio).then(response => response.blob())
       return audioContext.decodeAudioData(await data.arrayBuffer())
     }
-    source.buffer = await withDeadline(readSong(), 'Decoding the song', 15_000)
+    source.buffer = await limit(readSong(), 'Decoding the song', 15_000)
     const { duration } = source.buffer
     const isVideo = !!media.draft.files[0]?.type.startsWith('video/')
-    items = await withDeadline(Promise.all(media.urls.map(async (url, index) => {
+    items = await limit(Promise.all(media.urls.map(async (url, index) => {
       const file = media.draft.files[index]
       if (file.type !== 'image/gif') return loadMedia(url, isVideo)
       const { loadAnimatedGif } = await import('./animatedGif.js')
       return loadAnimatedGif(file)
     })), 'Opening the background', 20_000)
     if (signal?.aborted) throw abortError()
-    await withDeadline(document.fonts.ready, 'Loading fonts', 10_000)
+    await limit(document.fonts.ready, 'Loading fonts', 10_000)
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not determine the song length.')
     if (signal?.aborted) throw abortError()
     drawFrame(ctx, song, 0, duration, items, isVideo, media.draft.offset)
@@ -193,9 +195,15 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
       onProgress(1)
       if (recorder.state !== 'inactive') recorder.stop()
     }
-    source.start(start)
-    update()
-    const blob = await withDeadline(finished, 'Recording the video', duration * 1000 + 15_000)
+    const recording = limit(finished, 'Recording the video', duration * 1000 + 15_000)
+    try {
+      source.start(start)
+      sourceStarted = true
+      update()
+    } catch (error) {
+      failRecording(error)
+    }
+    const blob = await recording
     if (!blob.size) throw new Error('The video recording was empty.')
     return { blob, extension: mimeType.startsWith('video/mp4') ? 'mp4' : 'webm' }
   } finally {
@@ -203,6 +211,7 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
     signal?.removeEventListener('abort', abort)
     items.forEach(item => { if (item.tagName === 'VIDEO') item.pause() })
     source.onended = null
+    if (sourceStarted) source.stop()
     abort()
     stream?.getTracks().forEach(track => track.stop())
     source.disconnect()

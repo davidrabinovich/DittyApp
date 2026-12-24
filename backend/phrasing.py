@@ -112,7 +112,7 @@ def fit(line, notes):
 
     # Reserve the release before distributing the other syllables. Otherwise
     # moving a weak final syllable later adds the entire hold to its neighbor.
-    if len(line) > 1 and "ə" in line[-1] and not line[-2].endswith(" "):
+    if len(line) > 1 and ("ə" in line[-1] or line[-1].strip() == "i") and not line[-2].endswith(" "):
         a, d, key = notes[-1]
         release = min(0.9, d * 0.4)
         if d > 1.35:

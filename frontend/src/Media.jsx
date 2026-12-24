@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { imageIndex, imageTime, trimWindow, videoTime } from './media'
-import { MediaLibrary } from './MediaLibrary.jsx'
 
 const empty = { files: [], offset: 0 }
 const time = t => t.toFixed(1) + 's'
 
-export function MediaControls({ media, duration, timingKnown, videoLength, disabled, importing, setImporting }) {
+export function MediaControls({ media, duration, timingKnown, videoLength, disabled }) {
   const { draft, ready, error, setError, update } = media
-  const [libraryOpen, setLibraryOpen] = useState(false)
   const hasVideo = draft.files[0]?.type.startsWith('video/')
   const clip = trimWindow(videoLength, duration, draft.offset)
   const imageFiles = hasVideo ? [] : draft.files
@@ -20,7 +18,6 @@ export function MediaControls({ media, duration, timingKnown, videoLength, disab
     const videos = files.filter(file => file.type.startsWith('video/'))
     const images = files.filter(file => file.type.startsWith('image/'))
     if (videos.length === 1 && files.length === 1) {
-      setLibraryOpen(false)
       update({ files: videos, offset: 0 })
     } else if (images.length === files.length && imageFiles.length + images.length <= 4) setImages([...imageFiles, ...images])
     else setError('Choose up to four photos or GIFs, or one video.')
@@ -35,37 +32,30 @@ export function MediaControls({ media, duration, timingKnown, videoLength, disab
     <legend>Background</legend>
     <label className="media-picker">
       <span>{hasVideo ? 'Replace media' : 'Upload photos, GIFs or video'}</span>
-      <input type="file" accept="image/*,video/*" multiple onChange={choose} disabled={importing} />
+      <input type="file" accept="image/*,video/*" multiple onChange={choose} />
     </label>
-    {!hasVideo && <button type="button" className="preview-toggle media-library-toggle" aria-expanded={libraryOpen}
-      onClick={() => {
-        if (libraryOpen) setImporting(false)
-        setLibraryOpen(!libraryOpen)
-      }}>{libraryOpen ? 'Close library' : 'Browse GIFs and images'}</button>}
-    {!hasVideo && libraryOpen && <MediaLibrary files={imageFiles} setImporting={setImporting}
-      onPick={file => setImages([...imageFiles, file])} />}
     {hasVideo && <>
       <p>{draft.files[0].name}</p>
       <button type="button" className="preview-toggle" onClick={() => update(empty)}>Remove media</button>
     </>}
     {imageFiles.length > 0 && <>
-      {!timingKnown && <p>Estimated timing · backgrounds split the song evenly</p>}
+      {!timingKnown && <p>Estimated timing Â· backgrounds split the song evenly</p>}
       <ol className="media-sequence" aria-label="Background order">
         {imageFiles.map((file, index) => <li key={`${file.name}-${index}`}>
-          <span>{file.name}<small>{time(index * slotLength)}–{time((index + 1) * slotLength)}</small></span>
+          <span>{file.name}<small>{time(index * slotLength)}â€“{time((index + 1) * slotLength)}</small></span>
           <div>
-            <button type="button" className="preview-toggle" disabled={importing || index === 0}
-              aria-label={`Move ${file.name} earlier`} onClick={() => moveImage(index, -1)}>↑</button>
-            <button type="button" className="preview-toggle" disabled={importing || index === imageFiles.length - 1}
-              aria-label={`Move ${file.name} later`} onClick={() => moveImage(index, 1)}>↓</button>
-            <button type="button" className="preview-toggle" disabled={importing} aria-label={`Remove ${file.name}`}
-              onClick={() => setImages(imageFiles.filter((_, i) => i !== index))}>×</button>
+            <button type="button" className="preview-toggle" disabled={index === 0}
+              aria-label={`Move ${file.name} earlier`} onClick={() => moveImage(index, -1)}>â†‘</button>
+            <button type="button" className="preview-toggle" disabled={index === imageFiles.length - 1}
+              aria-label={`Move ${file.name} later`} onClick={() => moveImage(index, 1)}>â†“</button>
+            <button type="button" className="preview-toggle" aria-label={`Remove ${file.name}`}
+              onClick={() => setImages(imageFiles.filter((_, i) => i !== index))}>Ã—</button>
           </div>
         </li>)}
       </ol>
     </>}
     {videoLength > 0 && <div className="trim">
-      <label htmlFor="trim-start">Video trim · {time(clip.start)}–{time(clip.start + clip.length)}</label>
+      <label htmlFor="trim-start">Video trim Â· {time(clip.start)}â€“{time(clip.start + clip.length)}</label>
       <div className="trim-track" aria-hidden="true">
         <span style={{ left: (100 * clip.start / videoLength) + '%', width: (100 * clip.length / videoLength) + '%' }} />
       </div>

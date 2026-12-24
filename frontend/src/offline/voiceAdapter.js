@@ -2,8 +2,23 @@ const DURATION = '/encoder/Gather_output_0'
 const STYLE_SIZE = 256
 
 // The same voice input and token-duration output used by the desktop Kokoro renderer.
+function phraseText(parts) {
+  return parts.join('').trimEnd()
+}
+
+// Notes can differ while the voice model sees exactly the same phonemes.
+// Keep its output only for this render. Each melody still gets its own pitch and timing.
+export function createPhraseReader(voice, infer = inferSpeech) {
+  const readings = new Map()
+  return async parts => {
+    const text = phraseText(parts)
+    if (!readings.has(text)) readings.set(text, await infer(voice, parts))
+    return readings.get(text)
+  }
+}
+
 export function voiceInputs(parts, vocab, styles, Tensor) {
-  const text = parts.join('').trimEnd() + ' tə'
+  const text = phraseText(parts) + ' tə'
   const values = Array.from(text, character => {
     const id = vocab[character]
     if (!Number.isInteger(id)) throw new Error('The voice model cannot pronounce part of this lyric.')

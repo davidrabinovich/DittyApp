@@ -124,7 +124,7 @@ export function planBacking(song, score) {
     kit: { programs: { 9: 0 }, events: events.filter(event => event[2] === 9) },
     mix: {
       leadLevel: LEAD_LEVELS[song] ?? 0.91,
-      kitLevel: style === 'orchestra' ? 0.64 : 0.8,
+      kitLevel: style === 'orchestra' ? 0.48 : 0.6,
       softenLead: style === 'brass',
     },
   }
@@ -201,7 +201,7 @@ export function mixBacking(plan, { lead, harmony, kit }) {
   const room = filter(mono, 1, sampleRate, 210, true)
   for (const [channel, milliseconds] of [13, 22].entries()) {
     const delay = roundEven(milliseconds * sampleRate / 1000)
-    for (let i = delay; i < frames; i++) band[2 * i + channel] += 0.27 * room[i - delay]
+    for (let i = delay; i < frames; i++) band[2 * i + channel] += 0.18 * room[i - delay]
   }
   fadeStereo(band, 1200)
   normalize(band, 0.135)

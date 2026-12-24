@@ -261,7 +261,7 @@ def render(song, text):
         out += clip[: len(out)]
     vox = vocal_level(vox)
     mix += vox[:, None]
-    for seconds, gain in [(0.071, 0.075), (0.123, 0.05), (0.19, 0.035)]:
+    for seconds, gain in [(0.071, 0.04), (0.123, 0.025), (0.19, 0.015)]:
         delay = int(seconds * SR)
         mix[delay:] += gain * vox[:-delay, None]
     return np.tanh(1.5 * mix), words

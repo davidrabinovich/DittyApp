@@ -53,9 +53,9 @@ def sing():
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("text"), str)
-        or len(data["text"]) > 180
+        or len(data["text"]) > 240
     ):
-        return "Enter up to 180 characters.", 400
+        return "Enter up to 240 characters.", 400
     try:
         audio, words = render(data.get("song"), data["text"])
     except ValueError as error:

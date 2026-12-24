@@ -7,7 +7,13 @@ export async function withCachedVideo({ blob, extension }, handleFile) {
   if (extension !== 'mp4' || !blob.size) throw new Error('The finished MP4 is unavailable.')
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(reader.result.split(',')[1])
+    reader.onload = () => {
+      // A recorder MIME type can contain commas between audio and video codecs.
+      const marker = ';base64,'
+      const start = reader.result.indexOf(marker)
+      if (start < 0) return reject(new Error('Could not read the finished MP4.'))
+      resolve(reader.result.slice(start + marker.length))
+    }
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
   })

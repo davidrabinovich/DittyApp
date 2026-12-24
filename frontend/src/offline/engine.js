@@ -1,3 +1,4 @@
+import { waitForForeground } from '../foregroundVideo.js'
 import { withDeadline } from '../withDeadline.js'
 import { registerPlugin } from '@capacitor/core'
 import { mixVoice, roundEven, SAMPLE_RATE, wavBlob } from './audioMath.js'
@@ -5,7 +6,7 @@ import { mixBacking, planBacking } from './backing.js'
 import { phraseFrames, shapePhrase } from './phraseAudio.js'
 import { planClip } from './planClip.js'
 import { preparePronouncer } from './pronunciation.js'
-import { inferSpeech } from './voiceAdapter.js'
+import { createPhraseReader } from './voiceAdapter.js'
 
 const nativeAudio = registerPlugin('SingingAudio')
 let catalogPromise
@@ -43,8 +44,8 @@ async function openVoice() {
   return { session, Tensor, vocab: config.vocab, styles: new Float32Array(voice) }
 }
 
-function loadVoice() {
-  voicePromise ??= withDeadline(openVoice(), 'Loading the voice', 90_000).catch(error => {
+function loadVoice(visibility) {
+  voicePromise ??= withDeadline(openVoice(), 'Loading the voice', 90_000, { visibility }).catch(error => {
     voicePromise = undefined
     throw error
   })
@@ -74,7 +75,7 @@ export function decodePCM(samples) {
   return new Float32Array(bytes.buffer)
 }
 
-async function localBacking(audio, song, score) {
+async function localBacking(audio, song, score, visibility) {
   const plan = planBacking(song, score)
   const render = async ({ programs, events }) => {
     const request = {
@@ -85,6 +86,7 @@ async function localBacking(audio, song, score) {
         velocity, channel, key,
       ]),
     }
+    await waitForForeground(visibility)
     const result = await audio.renderBacking(request)
     return decodePCM(result.samples)
   }
@@ -94,11 +96,13 @@ async function localBacking(audio, song, score) {
   return mixBacking(plan, { lead, harmony, kit })
 }
 
-async function localPhrase(audio, voice, group, bpm) {
-  const { raw, lengths } = await inferSpeech(voice, group.parts)
+async function localPhrase(audio, readPhrase, group, bpm, visibility) {
+  const { raw, lengths } = await readPhrase(group.parts)
+  await waitForForeground(visibility)
   const { id, f0, power } = await audio.analyze({ samples: encodePCM(raw) })
   try {
     const { indices, pitch, attack } = phraseFrames(group, bpm, lengths, f0, power)
+    await waitForForeground(visibility)
     const result = await audio.synthesize({ id, indices, pitch })
     return shapePhrase(decodePCM(result.samples), group, bpm, attack)
   } finally {
@@ -113,31 +117,37 @@ export async function previewLocalTune(song) {
   return wavBlob(samples.map(sample => Math.tanh(1.5 * sample)))
 }
 
-export async function singLocally({ song, text }, onStage = () => {}) {
-  if (typeof text !== 'string' || text.length > 180) throw new Error('Enter up to 180 characters.')
-  onStage('Loading the voice')
-  const [catalog, voice] = await Promise.all([loadCatalog(), loadVoice()])
-  return renderLocalSong({ catalog, voice, audio: nativeAudio, song, text, onStage })
+export async function singLocally({ song, text }, onStage = () => {}, visibility) {
+  if (typeof text !== 'string' || text.length > 240) throw new Error('Enter up to 240 characters.')
+  await waitForForeground(visibility)
+  onStage('Loading the voice', 0.05)
+  const [catalog, voice] = await Promise.all([loadCatalog(), loadVoice(visibility)])
+  return renderLocalSong({ catalog, voice, audio: nativeAudio, song, text, onStage, visibility })
 }
 
-export async function renderLocalSong({ catalog, voice, audio, song, text, onStage = () => {} }) {
-  onStage('Preparing lyrics')
-  const pronounce = await withDeadline(preparePronouncer(text, voice.vocab), 'Preparing lyrics', 30_000)
+export async function renderLocalSong({ catalog, voice, audio, song, text, onStage = () => {}, visibility }) {
+  await waitForForeground(visibility)
+  onStage('Preparing lyrics', 0.12)
+  const pronounce = await withDeadline(preparePronouncer(text, voice.vocab), 'Preparing lyrics', 30_000, { visibility })
+  await waitForForeground(visibility)
   const score = planClip(catalog, song, text, pronounce)
-  onStage('Making the backing track')
-  const backing = await withDeadline(localBacking(audio, song, score), 'Making the backing track', 60_000)
+  onStage('Making the backing track', 0.20)
+  const backing = await withDeadline(localBacking(audio, song, score, visibility), 'Making the backing track', 60_000, { visibility })
   const voiceTrack = new Float64Array(backing.length / 2)
+  const readPhrase = createPhraseReader(voice)
   const clips = new Map()
   for (const [index, group] of score.groups.entries()) {
     const key = JSON.stringify([group.parts, group.notes])
     if (!clips.has(key)) {
       const stage = 'Singing phrase ' + (index + 1) + ' of ' + score.groups.length
-      onStage(stage)
-      clips.set(key, await withDeadline(localPhrase(audio, voice, group, score.bpm), stage, 60_000))
+      await waitForForeground(visibility)
+      onStage(stage, 0.28 + 0.27 * index / score.groups.length)
+      clips.set(key, await withDeadline(localPhrase(audio, readPhrase, group, score.bpm, visibility), stage, 60_000, { visibility }))
     }
     const clip = clips.get(key)
     const start = roundEven(group.start * (SAMPLE_RATE * 60 / score.bpm))
     for (let i = 0; i < Math.min(clip.length, voiceTrack.length - start); i++) voiceTrack[start + i] += clip[i]
   }
+  await waitForForeground(visibility)
   return { blob: wavBlob(mixVoice(backing, voiceTrack)), words: score.words, text }
 }

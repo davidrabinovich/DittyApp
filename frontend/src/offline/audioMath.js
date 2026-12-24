@@ -23,7 +23,7 @@ export function mixVoice(backing, voice) {
     level[i] = voice[i] * 0.26 / Math.sqrt(0.012 ** 2 + Math.max(0, power / width))
     power += energy(i + half) - energy(i - half)
   }
-  const echoes = [[1704, 0.075], [2952, 0.05], [4560, 0.035]]
+  const echoes = [[1704, 0.04], [2952, 0.025], [4560, 0.015]]
   for (let i = 0; i < voice.length; i++) {
     let vocal = level[i]
     for (const [delay, gain] of echoes) if (i >= delay) vocal += gain * level[i - delay]
