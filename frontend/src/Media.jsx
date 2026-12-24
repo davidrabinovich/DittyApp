@@ -39,23 +39,23 @@ export function MediaControls({ media, duration, timingKnown, videoLength, disab
       <button type="button" className="preview-toggle" onClick={() => update(empty)}>Remove media</button>
     </>}
     {imageFiles.length > 0 && <>
-      {!timingKnown && <p>Estimated timing Â· backgrounds split the song evenly</p>}
+      {!timingKnown && <p>Estimated timing · backgrounds split the song evenly</p>}
       <ol className="media-sequence" aria-label="Background order">
         {imageFiles.map((file, index) => <li key={`${file.name}-${index}`}>
-          <span>{file.name}<small>{time(index * slotLength)}â€“{time((index + 1) * slotLength)}</small></span>
+          <span>{file.name}<small>{time(index * slotLength)}–{time((index + 1) * slotLength)}</small></span>
           <div>
             <button type="button" className="preview-toggle" disabled={index === 0}
-              aria-label={`Move ${file.name} earlier`} onClick={() => moveImage(index, -1)}>â†‘</button>
+              aria-label={`Move ${file.name} earlier`} onClick={() => moveImage(index, -1)}>↑</button>
             <button type="button" className="preview-toggle" disabled={index === imageFiles.length - 1}
-              aria-label={`Move ${file.name} later`} onClick={() => moveImage(index, 1)}>â†“</button>
+              aria-label={`Move ${file.name} later`} onClick={() => moveImage(index, 1)}>↓</button>
             <button type="button" className="preview-toggle" aria-label={`Remove ${file.name}`}
-              onClick={() => setImages(imageFiles.filter((_, i) => i !== index))}>Ã—</button>
+              onClick={() => setImages(imageFiles.filter((_, i) => i !== index))}>×</button>
           </div>
         </li>)}
       </ol>
     </>}
     {videoLength > 0 && <div className="trim">
-      <label htmlFor="trim-start">Video trim Â· {time(clip.start)}â€“{time(clip.start + clip.length)}</label>
+      <label htmlFor="trim-start">Video trim · {time(clip.start)}–{time(clip.start + clip.length)}</label>
       <div className="trim-track" aria-hidden="true">
         <span style={{ left: (100 * clip.start / videoLength) + '%', width: (100 * clip.length / videoLength) + '%' }} />
       </div>

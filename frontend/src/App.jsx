@@ -198,7 +198,7 @@ export default function App() {
             event.currentTarget.playbackRate = playbackRate
           }} onPlay={stopPreview} />
         {!onPhone && <details className="player-options" ref={playerMenu}>
-          <summary aria-label="Playback options">â‹®</summary>
+          <summary aria-label="Playback options">⋮</summary>
           <div className="player-menu">
             <button type="button" onClick={saveVideo} disabled={busy || exporting}>Download</button>
             <label>Playback speed
@@ -208,7 +208,7 @@ export default function App() {
                 setPlaybackRate(rate)
                 playerMenu.current.open = false
               }}>
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}Ã—</option>)}
+                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
               </select>
             </label>
           </div>
@@ -232,10 +232,10 @@ export default function App() {
         onLoadedMetadata={event => setDuration(event.currentTarget.duration)} />
       <div className="video-actions">
         <button type="button" onClick={() => finishVideo('save')} disabled={!!videoAction || savedToPhotos}>
-          {videoAction === 'save' ? 'Savingâ€¦' : savedToPhotos ? 'Saved to Photos' : 'Save to Photos'}
+          {videoAction === 'save' ? 'Saving…' : savedToPhotos ? 'Saved to Photos' : 'Save to Photos'}
         </button>
         <button type="button" className="secondary-action" onClick={() => finishVideo('share')} disabled={!!videoAction}>
-          {videoAction === 'share' ? 'Opening share sheetâ€¦' : 'Share video'}
+          {videoAction === 'share' ? 'Opening share sheet…' : 'Share video'}
         </button>
         <button type="button" className="secondary-action" onClick={discardVideo} disabled={!!videoAction}>
           {savedToPhotos ? 'Done' : 'Discard video'}
@@ -253,7 +253,7 @@ export default function App() {
         <label htmlFor="song">Song</label>
         <button type="button" className="preview-toggle" onClick={togglePreview}
           disabled={busy || exporting || !songs.length}>
-          <span aria-hidden="true">{previewing ? 'â– ' : 'â–¶'}</span>
+          <span aria-hidden="true">{previewing ? '■' : '▶'}</span>
           {previewing ? 'Stop' : 'Preview tune'}
         </button>
       </div>
@@ -267,14 +267,14 @@ export default function App() {
       <label>Lyrics
         <textarea name="text" required maxLength={240} disabled={busy || exporting}
           aria-describedby={lyricLimit ? 'lyric-limit' : undefined}
-          placeholder="Type your own wordsâ€¦" rows={4} />
+          placeholder="Type your own words…" rows={4} />
         {lyricLimit && <small id="lyric-limit">Up to {lyricLimit} syllables for this tune</small>}
       </label>
       <MediaControls media={media} duration={song ? duration : 20} timingKnown={!!song} videoLength={videoLength}
         disabled={busy || exporting} />
       <button disabled={busy || exporting || !songs.length}>
         {busy ? 'Making your song…' :
-          onPhone ? 'Make video' : <><span aria-hidden="true">â–¶</span> Sing</>}
+          onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}
       </button>
       {error && <p role="alert">{error}</p>}
     </form>
