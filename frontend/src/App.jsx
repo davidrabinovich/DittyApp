@@ -19,9 +19,11 @@ export default function App() {
   const [tune, setTune] = useState('')
   const lyricLimit = songs.find(([id]) => id === tune)?.[1].maxSyllables
   const [song, setSong] = useState(null)
+  const [stage, setStage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [importingMedia, setImportingMedia] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [videoResult, setVideoResult] = useState(null)
   const [videoAction, setVideoAction] = useState('')
@@ -91,8 +93,9 @@ export default function App() {
   }
 
   async function sing(event) {
-    stopPreview()
     event.preventDefault()
+    if (importingMedia) return
+    stopPreview()
     const data = Object.fromEntries(new FormData(event.currentTarget))
     const audio = player.current
     audio.pause()
@@ -100,21 +103,20 @@ export default function App() {
     setBusy(true)
     setError('')
     setSavedToPhotos(false)
+    setStage('Preparing your song')
     let context
-    let localAudio
     try {
       if (onPhone) {
         context = new AudioContext()
-        await context.resume()
+        // Unlock Web Audio during the tap while song generation runs independently.
+        void context.resume().catch(() => {})
       }
-      const track = await renderSong(data)
+      const track = await renderSong(data, setStage)
       if (onPhone) {
-        localAudio = URL.createObjectURL(track.blob)
         setExportProgress(0)
         setExporting(true)
         const video = await exportVideo({
-          song: { audio: localAudio, text: track.text, words: track.words },
-          media, context, mp4Only: true, onProgress: setExportProgress,
+          song: track, media, context, mp4Only: true, onProgress: setExportProgress,
         })
         setVideoResult({ ...video, url: URL.createObjectURL(video.blob) })
         return
@@ -127,8 +129,7 @@ export default function App() {
         ? 'Press play to listen.'
         : e.message || (onPhone ? 'Could not make the video.' : 'Could not play the song.'))
     } finally {
-      if (localAudio) URL.revokeObjectURL(localAudio)
-      if (context && context.state !== 'closed') await context.close()
+      if (context && context.state !== 'closed') void context.close().catch(() => {})
       setBusy(false)
       setExporting(false)
     }
@@ -196,7 +197,7 @@ export default function App() {
         {!onPhone && <details className="player-options" ref={playerMenu}>
           <summary aria-label="Playback options">⋮</summary>
           <div className="player-menu">
-            <button type="button" onClick={saveVideo} disabled={busy || exporting}>Download</button>
+            <button type="button" onClick={saveVideo} disabled={busy || exporting || importingMedia}>Download</button>
             <label>Playback speed
               <select value={playbackRate} onChange={event => {
                 const rate = Number(event.target.value)
@@ -259,9 +260,10 @@ export default function App() {
           placeholder="Type your own words…" rows={4} />
         {lyricLimit && <small id="lyric-limit">Up to {lyricLimit} syllables for this tune</small>}
       </label>
-      <MediaControls media={media} duration={song ? duration : 20} videoLength={videoLength} disabled={busy || exporting} />
-      <button disabled={busy || exporting || !songs.length}>
-        {busy ? (onPhone ? 'Making your video…' : 'Making your song…') :
+      <MediaControls media={media} duration={song ? duration : 20} timingKnown={!!song} videoLength={videoLength}
+        disabled={busy || exporting} importing={importingMedia} setImporting={setImportingMedia} />
+      <button disabled={busy || exporting || importingMedia || !songs.length}>
+        {busy ? (onPhone ? (exporting ? 'Making your video…' : stage + '…') : 'Making your song…') :
           onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}
       </button>
       {error && <p role="alert">{error}</p>}

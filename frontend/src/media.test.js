@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { imageIndex, trimWindow, videoTime } from './media.js'
+import { imageIndex, imageTime, trimWindow, videoTime } from './media.js'
 
 test('photos divide playback evenly and stay on the last slide', () => {
   assert.deepEqual([0, 4, 8, 12, 16].map(t => imageIndex(t, 16, 4)), [0,1,2,3,3])
+})
+
+test('each GIF starts at zero when its background slot begins', () => {
+  assert.deepEqual([0, 3, 4, 6.5, 8, 15.5, 16].map(t => imageTime(t, 16, 4)), [0, 3, 0, 2.5, 0, 3.5, 4])
 })
 
 test('a trim window slides without changing length', () => {

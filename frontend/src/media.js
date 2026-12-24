@@ -2,6 +2,11 @@ export function imageIndex(time, duration, count) {
   return Math.min(count - 1, Math.floor(Math.max(0, time) / (duration || 20) * count))
 }
 
+export function imageTime(time, duration, count) {
+  const slotLength = duration / count
+  return Math.max(0, time - imageIndex(time, duration, count) * slotLength)
+}
+
 export function trimWindow(duration, trackLength, offset) {
   const length = Math.min(duration, trackLength)
   const max = duration - length

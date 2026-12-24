@@ -1,4 +1,5 @@
-import { imageIndex, videoTime } from './media.js'
+import { withDeadline } from './withDeadline.js'
+import { imageIndex, imageTime, videoTime } from './media.js'
 import { exportFrame } from './exportFrame.js'
 
 const WIDTH = 960
@@ -21,8 +22,8 @@ function loadMedia(url, video) {
 }
 
 function cover(ctx, element) {
-  const width = element.videoWidth || element.naturalWidth
-  const height = element.videoHeight || element.naturalHeight
+  const width = element.videoWidth || element.naturalWidth || element.width
+  const height = element.videoHeight || element.naturalHeight || element.height
   if (!width || !height) return
   const scale = Math.max(WIDTH / width, HEIGHT / height)
   ctx.drawImage(element, (WIDTH - width * scale) / 2, (HEIGHT - height * scale) / 2, width * scale, height * scale)
@@ -84,7 +85,7 @@ function drawFrame(ctx, song, time, duration, items, isVideo, offset) {
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
   if (items.length) {
     const background = isVideo ? items[0] : items[imageIndex(time, duration, items.length)]
-    cover(ctx, background)
+    cover(ctx, background.draw ? background.draw(imageTime(time, duration, items.length)) : background)
     ctx.fillStyle = '#0005'
     ctx.fillRect(0, 0, WIDTH, HEIGHT)
   }
@@ -118,9 +119,8 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
   const mimeType = formats.find(type => MediaRecorder.isTypeSupported(type))
   if (!mimeType) throw new Error('This browser cannot record a supported video format.')
 
-  const audio = new Audio(song.audio)
   const audioContext = context ?? new AudioContext()
-  const source = audioContext.createMediaElementSource(audio)
+  const source = audioContext.createBufferSource()
   const destination = audioContext.createMediaStreamDestination()
   source.connect(destination)
   const canvas = document.createElement('canvas')
@@ -132,64 +132,80 @@ export async function exportVideo({ song, media, onProgress = () => {}, signal, 
   let frameId
   let items = []
   const abort = () => {
-    audio.pause()
     if (recorder?.state !== 'inactive') recorder?.stop()
   }
   signal?.addEventListener('abort', abort, { once: true })
   try {
-    await audioContext.resume()
+    if (audioContext.state !== 'running') {
+      await withDeadline(audioContext.resume(), 'Starting audio', 10_000)
+    }
+    // Decode the generated WAV directly. No media-element preload or play events.
+    const readSong = async () => {
+      const data = song.blob ?? await fetch(song.audio).then(response => response.blob())
+      return audioContext.decodeAudioData(await data.arrayBuffer())
+    }
+    source.buffer = await withDeadline(readSong(), 'Decoding the song', 15_000)
+    const { duration } = source.buffer
     const isVideo = !!media.draft.files[0]?.type.startsWith('video/')
-    items = await Promise.all(media.urls.map(url => loadMedia(url, isVideo)))
+    items = await withDeadline(Promise.all(media.urls.map(async (url, index) => {
+      const file = media.draft.files[index]
+      if (file.type !== 'image/gif') return loadMedia(url, isVideo)
+      const { loadAnimatedGif } = await import('./animatedGif.js')
+      return loadAnimatedGif(file)
+    })), 'Opening the background', 20_000)
     if (signal?.aborted) throw abortError()
-    await document.fonts.ready
-    if (audio.readyState < 1) await new Promise((resolve, reject) => {
-      audio.addEventListener('loadedmetadata', resolve, { once: true })
-      audio.addEventListener('error', () => reject(new Error('Could not load the song.')), { once: true })
-    })
-    if (!Number.isFinite(audio.duration) || audio.duration <= 0) throw new Error('Could not determine the song length.')
+    await withDeadline(document.fonts.ready, 'Loading fonts', 10_000)
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Could not determine the song length.')
     if (signal?.aborted) throw abortError()
-    drawFrame(ctx, song, 0, audio.duration, items, isVideo, media.draft.offset)
+    drawFrame(ctx, song, 0, duration, items, isVideo, media.draft.offset)
     stream = canvas.captureStream(30)
     destination.stream.getAudioTracks().forEach(track => stream.addTrack(track))
     recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4000000, audioBitsPerSecond: 128000 })
     const chunks = []
+    let failRecording
     const finished = new Promise((resolve, reject) => {
+      failRecording = reject
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
       recorder.onerror = () => reject(new Error('Could not record the video.'))
       recorder.onstop = () => signal?.aborted ? reject(abortError()) : resolve(new Blob(chunks, { type: recorder.mimeType }))
     })
     recorder.start()
-    const update = () => {
-      if (signal?.aborted) return
-      drawFrame(ctx, song, audio.currentTime, audio.duration, items, isVideo, media.draft.offset)
-      onProgress(Math.min(1, audio.currentTime / audio.duration))
-      if (!audio.ended) frameId = requestAnimationFrame(update)
+    const render = (time) => {
+      try {
+        drawFrame(ctx, song, time, duration, items, isVideo, media.draft.offset)
+        return true
+      } catch {
+        failRecording(new Error('Could not render the selected background.'))
+        abort()
+        return false
+      }
     }
-    audio.onended = () => {
-      drawFrame(ctx, song, audio.duration, audio.duration, items, isVideo, media.draft.offset)
+    const start = audioContext.currentTime
+    const update = () => {
+      const time = Math.min(duration, audioContext.currentTime - start)
+      if (signal?.aborted || !render(time)) return
+      onProgress(time / duration)
+      frameId = requestAnimationFrame(update)
+    }
+    source.onended = () => {
+      cancelAnimationFrame(frameId)
+      if (!render(duration)) return
       onProgress(1)
       if (recorder.state !== 'inactive') recorder.stop()
     }
-    try {
-      await audio.play()
-    } catch (error) {
-      if (recorder.state !== 'inactive') recorder.stop()
-      await finished.catch(() => {})
-      throw error
-    }
+    source.start(start)
     update()
-    const blob = await finished
+    const blob = await withDeadline(finished, 'Recording the video', duration * 1000 + 15_000)
     if (!blob.size) throw new Error('The video recording was empty.')
     return { blob, extension: mimeType.startsWith('video/mp4') ? 'mp4' : 'webm' }
   } finally {
     cancelAnimationFrame(frameId)
     signal?.removeEventListener('abort', abort)
-    audio.pause()
     items.forEach(item => { if (item.tagName === 'VIDEO') item.pause() })
-    audio.removeAttribute('src')
-    audio.load()
+    source.onended = null
+    abort()
     stream?.getTracks().forEach(track => track.stop())
     source.disconnect()
-    await audioContext.close()
+    if (!context) void audioContext.close().catch(() => {})
   }
 }
