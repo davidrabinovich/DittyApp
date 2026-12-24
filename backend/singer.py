@@ -8,7 +8,6 @@ import espeakng_loader
 import numpy as np
 import onnx
 import onnxruntime as ort
-from onnx import TensorProto, helper
 from phonemizer.backend import EspeakBackend
 from phonemizer.backend.espeak.wrapper import EspeakWrapper
 
@@ -16,6 +15,7 @@ from phrasing import cues, fit
 from phrasing import plan as phrase_plan
 from prosody import boundary_scores
 from scores import score
+from voice_model import expose_durations
 
 SR = 24000
 MODELS = Path(__file__).parent / "models"
@@ -85,12 +85,7 @@ def plan(text, sizes, *, max_syllables=64):
 
 @lru_cache(maxsize=1)
 def voice():
-    model = onnx.load(MODELS / "model_quantized.onnx")
-    model.graph.output.append(
-        helper.make_tensor_value_info(
-            "/encoder/Gather_output_0", TensorProto.INT64, [None]
-        )
-    )
+    model = expose_durations(onnx.load(MODELS / "model_quantized.onnx"))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 4
     session = ort.InferenceSession(

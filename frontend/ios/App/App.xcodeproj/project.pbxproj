@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A70000000000000000000001 /* SingingAudioPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70000000000000000000002 /* SingingAudioPlugin.swift */; };
+		A70000000000000000000003 /* DittyWorld in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000005 /* DittyWorld */; };
+		A70000000000000000000004 /* DittyBacking in Frameworks */ = {isa = PBXBuildFile; productRef = A70000000000000000000006 /* DittyBacking */; };
+		43592AE31BAF402BA443CB35 /* VideoPhotosPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43592AE31BAF402BA443CB34 /* VideoPhotosPlugin.swift */; };
 		43592AE31BAF402BA443CB33 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 43592AE31BAF402BA443CB32 /* PrivacyInfo.xcprivacy */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -19,6 +23,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A70000000000000000000002 /* SingingAudioPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingingAudioPlugin.swift; sourceTree = "<group>"; };
+		43592AE31BAF402BA443CB34 /* VideoPhotosPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPhotosPlugin.swift; sourceTree = "<group>"; };
 		43592AE31BAF402BA443CB32 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
@@ -38,6 +44,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				A70000000000000000000003 /* DittyWorld in Frameworks */,
+				A70000000000000000000004 /* DittyBacking in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -66,6 +74,8 @@
 			children = (
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				43592AE31BAF402BA443CB34 /* VideoPhotosPlugin.swift */,
+				A70000000000000000000002 /* SingingAudioPlugin.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -84,6 +94,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
 			buildPhases = (
+				A70000000000000000000009 /* Verify Bundled Audio */,
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
@@ -95,6 +106,8 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				A70000000000000000000005 /* DittyWorld */,
+				A70000000000000000000006 /* DittyBacking */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -127,6 +140,8 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				A70000000000000000000007 /* XCLocalSwiftPackageReference "NativeAudio" */,
+				A70000000000000000000008 /* XCLocalSwiftPackageReference "NativeBacking" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -154,12 +169,35 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		A70000000000000000000009 /* Verify Bundled Audio */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/App/public/offline-audio/catalog.json",
+				"$(SRCROOT)/App/public/offline-audio/config.json",
+				"$(SRCROOT)/App/public/offline-audio/voice.onnx",
+				"$(SRCROOT)/App/public/offline-audio/voice-style.bin",
+				"$(SRCROOT)/App/public/offline-audio/bank.sf2",
+				"$(SRCROOT)/App/public/offline-audio/ort-wasm-simd-threaded.wasm",
+			);
+			name = "Verify Bundled Audio";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nfor file in catalog.json config.json voice.onnx voice-style.bin bank.sf2 ort-wasm-simd-threaded.wasm; do\n  if [ ! -s \"$SRCROOT/App/public/offline-audio/$file\" ]; then\n    echo \"error: Missing bundled audio resource $file. Prepare the phone audio resources and sync Capacitor.\"\n    exit 1\n  fi\ndone\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				43592AE31BAF402BA443CB35 /* VideoPhotosPlugin.swift in Sources */,
+				A70000000000000000000001 /* SingingAudioPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -362,6 +400,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		A70000000000000000000007 /* XCLocalSwiftPackageReference "NativeAudio" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../NativeAudio";
+		};
+		A70000000000000000000008 /* XCLocalSwiftPackageReference "NativeBacking" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../NativeBacking";
+		};
 		D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "CapApp-SPM";
@@ -369,6 +415,16 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		A70000000000000000000005 /* DittyWorld */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A70000000000000000000007 /* XCLocalSwiftPackageReference "NativeAudio" */;
+			productName = DittyWorld;
+		};
+		A70000000000000000000006 /* DittyBacking */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A70000000000000000000008 /* XCLocalSwiftPackageReference "NativeBacking" */;
+			productName = DittyBacking;
+		};
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;

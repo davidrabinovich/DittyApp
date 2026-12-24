@@ -25,6 +25,7 @@ BANDS = {
     "yankee": (72, 105, 61, 58, "march"),
     "macdonald": (69, 105, 25, 32, "country"),
 }
+LEAD_LEVELS = {"saints": 0.70, "jacques": 0.62, "yankee": 0.70, "macdonald": 0.68}
 
 
 def play(events, programs, bpm, bars):
@@ -54,6 +55,10 @@ def play(events, programs, bpm, bars):
         else:
             synth.noteoff(ch, key)
     advance(len(out))
+    return finish_stem(out)
+
+
+def finish_stem(out):
     out[-2400:] *= np.linspace(1, 0, 2400)[:, None]
     return out * (0.135 / np.std(out))
 
@@ -68,8 +73,9 @@ def stems(song, arrangement=None):
     )
 
 
-@lru_cache(maxsize=4)
-def _stems(song, bpm, chords, phrases):
+def accompaniment(song, arrangement):
+    """Describe the existing instrumental arrangement without opening the bank."""
+    bpm, chords, phrases = arrangement
     solo, keys, pad, bass, style = BANDS[song]
     events = []
 
@@ -79,12 +85,7 @@ def _stems(song, bpm, chords, phrases):
     for phrase in phrases:
         for i, (at, d, key) in enumerate(phrase):
             note(0, at, d * 0.94, key, 102 if i == 0 else 91)
-    lead = play(events, {0: solo}, bpm, len(chords))
-    if style == "brass":
-        # Soften the trumpet's high overtones to leave space for the voice.
-        lead = sosfilt(butter(2, 1200, fs=RATE, output="sos"), lead, axis=0)
-        lead *= 0.135 / np.std(lead)
-        lead[-240:] *= np.linspace(1, 0, 240)[:, None]
+    lead = {"programs": {0: solo}, "events": sorted(events)}
     events.clear()
     march = style in ("march", "brass")
     swing = style in ("brass", "swing", "lilt")
@@ -157,12 +158,43 @@ def _stems(song, bpm, chords, phrases):
                     note(
                         1, at + 0.018 * j, 0.48 if down else 0.72, k, 74 if down else 96
                     )
-    # Balance the rhythm kit independently from the melodic instruments.
-    harmony = play(
-        [e for e in events if e[2] != 9], {1: keys, 2: pad, 3: bass}, bpm, len(chords)
+    return {
+        "bpm": bpm,
+        "bars": len(chords),
+        "sampleRate": RATE,
+        "frames": round(4 * len(chords) * 60 / bpm * RATE),
+        "lead": lead,
+        "harmony": {
+            "programs": {1: keys, 2: pad, 3: bass},
+            "events": sorted(e for e in events if e[2] != 9),
+        },
+        "kit": {"programs": {9: 0}, "events": sorted(e for e in events if e[2] == 9)},
+        "mix": {
+            "leadLevel": LEAD_LEVELS.get(song, 0.91),
+            "kitLevel": 0.64 if style == "orchestra" else 0.8,
+            "softenLead": style == "brass",
+        },
+    }
+
+
+@lru_cache(maxsize=4)
+def _stems(song, bpm, chords, phrases):
+    plan = accompaniment(song, (bpm, chords, phrases))
+    lead, harmony, kit = (
+        play(plan[name]["events"], plan[name]["programs"], bpm, len(chords))
+        for name in ("lead", "harmony", "kit")
     )
-    kit = play([e for e in events if e[2] == 9], {9: 0}, bpm, len(chords))
-    band = harmony + kit * (0.64 if style == "orchestra" else 0.8)
+    return mix_stems(lead, harmony, kit, plan["mix"])
+
+
+def mix_stems(lead, harmony, kit, settings):
+    if settings["softenLead"]:
+        # Soften the trumpet's high overtones to leave space for the voice.
+        lead = sosfilt(butter(2, 1200, fs=RATE, output="sos"), lead, axis=0)
+        lead *= 0.135 / np.std(lead)
+        lead[-240:] *= np.linspace(1, 0, 240)[:, None]
+    # Balance the rhythm kit independently from the melodic instruments.
+    band = harmony + kit * settings["kitLevel"]
     # Short room reflections give the ensemble width without spreading the low end.
     room = sosfilt(
         butter(2, 210, fs=RATE, btype="highpass", output="sos"), band.mean(axis=1)
@@ -179,9 +211,7 @@ def instrumental(song, arrangement=None):
     band, lead = stems(song, arrangement)
     # Brass and reeds have far more energy around speech consonants than
     # the bell and string programs. Keep their gain constant through vocals.
-    level = {"saints": 0.70, "jacques": 0.62, "yankee": 0.70, "macdonald": 0.68}.get(
-        song, 0.91
-    )
+    level = LEAD_LEVELS.get(song, 0.91)
     mix = band * 0.78 + lead * level
     return mix * (0.125 / mix.std())
 

@@ -107,18 +107,19 @@ function drawFrame(ctx, song, time, duration, items, isVideo, offset) {
   }
 }
 
-export async function exportVideo({ song, media, onProgress = () => {}, signal }) {
+export async function exportVideo({ song, media, onProgress = () => {}, signal, mp4Only = false, context }) {
   const abortError = () => new DOMException('Export cancelled.', 'AbortError')
   if (signal?.aborted) throw abortError()
   if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) {
     throw new Error('Video export is not supported in this browser.')
   }
-  const mimeType = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
-    .find(type => MediaRecorder.isTypeSupported(type))
+  const formats = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4']
+  if (!mp4Only) formats.push('video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm')
+  const mimeType = formats.find(type => MediaRecorder.isTypeSupported(type))
   if (!mimeType) throw new Error('This browser cannot record a supported video format.')
 
   const audio = new Audio(song.audio)
-  const audioContext = new AudioContext()
+  const audioContext = context ?? new AudioContext()
   const source = audioContext.createMediaElementSource(audio)
   const destination = audioContext.createMediaStreamDestination()
   source.connect(destination)

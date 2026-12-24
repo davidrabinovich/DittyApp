@@ -3,45 +3,11 @@ import { MediaBackground, MediaControls } from './Media.jsx'
 import { useMedia } from './useMedia.js'
 import Stage from './Stage'
 import { exportVideo } from './exportVideo.js'
-import { betaServerKey, onPhone, previewSource, requestJson, shareVideo } from './phone.js'
-import { betaOrigin } from './betaOrigin.js'
+import { listTunes, onPhone, previewSource, renderSong, shareVideo } from './phone.js'
+import { saveVideoToPhotos } from './nativePhotos.js'
 
 export default function App() {
-  const [server, setServer] = useState(() => onPhone ? localStorage.getItem(betaServerKey) : null)
-  const [setupError, setSetupError] = useState('')
-
-  if (onPhone && !server) return <main>
-    <form onSubmit={event => {
-      event.preventDefault()
-      try {
-        const url = betaOrigin(new FormData(event.currentTarget).get('server'))
-        localStorage.setItem(betaServerKey, url)
-        setServer(url)
-      } catch (error) {
-        setSetupError(error.message)
-      }
-    }}>
-      <label>
-        PC Wi-Fi address
-        <input className="server-address" name="server" inputMode="decimal"
-          placeholder="192.168.1.10" autoCapitalize="none" autoCorrect="off" required />
-      </label>
-      <button>Connect to Ditty</button>
-      {setupError && <p role="alert">{setupError}</p>}
-    </form>
-  </main>
-
-  function changeServer() {
-    localStorage.removeItem(betaServerKey)
-    setSetupError('')
-    setServer(null)
-  }
-
-  return <Editor changeServer={onPhone ? changeServer : null} />
-}
-
-function Editor({ changeServer }) {
-  const media = useMedia()
+  const media = useMedia({ persist: !onPhone })
   const player = useRef(null)
   const [duration, setDuration] = useState(20)
   const [videoInfo, setVideoInfo] = useState({})
@@ -57,22 +23,27 @@ function Editor({ changeServer }) {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [videoResult, setVideoResult] = useState(null)
+  const [videoAction, setVideoAction] = useState('')
+  const [savedToPhotos, setSavedToPhotos] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const playerMenu = useRef(null)
+
+  useEffect(() => () => {
+    if (videoResult) URL.revokeObjectURL(videoResult.url)
+  }, [videoResult])
 
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
       try {
-        const choices = Object.entries(await requestJson('/api/songs?details=1', {
-          signal: controller.signal,
-        }))
+        const choices = Object.entries(await listTunes(controller.signal))
         if (controller.signal.aborted) return
         setSongs(choices)
         setTune(choices[0]?.[0] ?? '')
       } catch {
         if (!controller.signal.aborted) setError(onPhone
-          ? 'Could not reach Ditty on your PC. Start the beta server, join the same Wi-Fi, then reopen Ditty.'
+          ? 'Could not load the songs bundled with this app.'
           : 'Could not load songs. Refresh to try again.')
       }
     }
@@ -82,7 +53,13 @@ function Editor({ changeServer }) {
 
   function stopPreview() {
     previewRequest.current += 1
-    preview.current.pause()
+    const audio = preview.current
+    audio.pause()
+    if (audio.src.startsWith('blob:')) {
+      URL.revokeObjectURL(audio.src)
+      audio.removeAttribute('src')
+      audio.load()
+    }
     setPreviewing(false)
   }
 
@@ -99,12 +76,15 @@ function Editor({ changeServer }) {
     const request = ++previewRequest.current
     try {
       const src = await previewSource(slug)
-      if (request !== previewRequest.current) return
+      if (request !== previewRequest.current) {
+        if (src.startsWith('blob:')) URL.revokeObjectURL(src)
+        return
+      }
       audio.src = src
       await audio.play()
     } catch (e) {
       if (request === previewRequest.current && e.name !== 'AbortError') {
-        setPreviewing(false)
+        stopPreview()
         setError('Could not preview this tune.')
       }
     }
@@ -119,15 +99,38 @@ function Editor({ changeServer }) {
     setSong(null)
     setBusy(true)
     setError('')
+    setSavedToPhotos(false)
+    let context
+    let localAudio
     try {
-      const track = await requestJson('/api/sing', { body: data })
+      if (onPhone) {
+        context = new AudioContext()
+        await context.resume()
+      }
+      const track = await renderSong(data)
+      if (onPhone) {
+        localAudio = URL.createObjectURL(track.blob)
+        setExportProgress(0)
+        setExporting(true)
+        const video = await exportVideo({
+          song: { audio: localAudio, text: track.text, words: track.words },
+          media, context, mp4Only: true, onProgress: setExportProgress,
+        })
+        setVideoResult({ ...video, url: URL.createObjectURL(video.blob) })
+        return
+      }
       audio.src = track.audio
       setSong(track)
       await audio.play()
     } catch (e) {
-      setError(e.name === 'NotAllowedError' ? 'Press play to listen.' : e.message || 'Could not play the song.')
+      setError(!onPhone && e.name === 'NotAllowedError'
+        ? 'Press play to listen.'
+        : e.message || (onPhone ? 'Could not make the video.' : 'Could not play the song.'))
     } finally {
+      if (localAudio) URL.revokeObjectURL(localAudio)
+      if (context && context.state !== 'closed') await context.close()
       setBusy(false)
+      setExporting(false)
     }
   }
 
@@ -140,10 +143,6 @@ function Editor({ changeServer }) {
     setExporting(true)
     try {
       const { blob, extension } = await exportVideo({ song, media, onProgress: setExportProgress })
-      if (onPhone) {
-        await shareVideo(blob, extension)
-        return
-      }
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -159,8 +158,31 @@ function Editor({ changeServer }) {
     }
   }
 
+  async function finishVideo(action) {
+    setError('')
+    setVideoAction(action)
+    try {
+      if (action === 'save') {
+        await saveVideoToPhotos(videoResult)
+        setSavedToPhotos(true)
+      } else {
+        await shareVideo(videoResult.blob, videoResult.extension)
+      }
+    } catch (e) {
+      setError(e.message || 'Could not ' + action + ' the video.')
+    } finally {
+      setVideoAction('')
+    }
+  }
+
+  function discardVideo() {
+    setVideoResult(null)
+    setSavedToPhotos(false)
+    setError('')
+  }
+
   return <main>
-    <section aria-label="Lyric player">
+    <section aria-label="Lyric player" hidden={!!videoResult}>
       <Stage song={previewing ? null : song} player={player} busy={busy}>
         <MediaBackground media={media} player={player} song={!previewing && song} duration={song ? duration : 20}
           onVideoLength={length => setVideoInfo({ url: media.urls[0], length })} />
@@ -171,7 +193,7 @@ function Editor({ changeServer }) {
             setDuration(event.currentTarget.duration)
             event.currentTarget.playbackRate = playbackRate
           }} onPlay={stopPreview} />
-        <details className="player-options" ref={playerMenu}>
+        {!onPhone && <details className="player-options" ref={playerMenu}>
           <summary aria-label="Playback options">⋮</summary>
           <div className="player-menu">
             <button type="button" onClick={saveVideo} disabled={busy || exporting}>Download</button>
@@ -186,12 +208,32 @@ function Editor({ changeServer }) {
               </select>
             </label>
           </div>
-        </details>
+        </details>}
       </div>
       <audio className="preview" ref={preview} onEnded={stopPreview} />
-      {exporting && <p role="status">Preparing download… {Math.round(exportProgress * 100)}%</p>}
+      {exporting && <p role="status">
+        {onPhone ? 'Making video…' : 'Preparing download…'} {Math.round(exportProgress * 100)}%
+      </p>}
     </section>
-    <form onSubmit={sing}>
+    {videoResult && <section className="video-result" aria-label="Finished video">
+      <video controls playsInline controlsList="nodownload noplaybackrate"
+        src={videoResult.url} aria-label="Your Ditty video"
+        onLoadedMetadata={event => setDuration(event.currentTarget.duration)} />
+      <div className="video-actions">
+        <button type="button" onClick={() => finishVideo('save')} disabled={!!videoAction || savedToPhotos}>
+          {videoAction === 'save' ? 'Saving…' : savedToPhotos ? 'Saved to Photos' : 'Save to Photos'}
+        </button>
+        <button type="button" className="secondary-action" onClick={() => finishVideo('share')} disabled={!!videoAction}>
+          {videoAction === 'share' ? 'Opening share sheet…' : 'Share video'}
+        </button>
+        <button type="button" className="secondary-action" onClick={discardVideo} disabled={!!videoAction}>
+          {savedToPhotos ? 'Done' : 'Discard video'}
+        </button>
+      </div>
+      {savedToPhotos && <span className="sr-only" role="status">Video saved to Photos.</span>}
+      {error && <p role="alert">{error}</p>}
+    </section>}
+    <form onSubmit={sing} hidden={!!videoResult}>
       <h1><svg viewBox="0 0 40 40" aria-hidden="true">
         <path d="M4 18v5M12 10v21M20 5v30M28 13v14M36 17v6"
           fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
@@ -219,11 +261,10 @@ function Editor({ changeServer }) {
       </label>
       <MediaControls media={media} duration={song ? duration : 20} videoLength={videoLength} disabled={busy || exporting} />
       <button disabled={busy || exporting || !songs.length}>
-        {busy ? 'Making your song…' : <><span aria-hidden="true">▶</span> Sing</>}
+        {busy ? (onPhone ? 'Making your video…' : 'Making your song…') :
+          onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}
       </button>
       {error && <p role="alert">{error}</p>}
-      {changeServer && <button type="button" className="preview-toggle"
-        onClick={changeServer} disabled={busy || exporting}>Change PC address</button>}
     </form>
   </main>
 }

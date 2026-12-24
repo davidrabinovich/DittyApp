@@ -1,0 +1,282 @@
+// Match the desktop planner with the same catalog, pronunciations, and phrase rules.
+// Pronunciations come from the engine. This stage produces timing, not audio.
+
+const sum = numbers => numbers.reduce((total, n) => total + n, 0)
+const syllableCount = words => sum(words.map(word => word.syllables.length))
+const noteCount = phrases => sum(phrases.map(phrase => phrase.length))
+const duration = score => 240 * score.chords.length / score.bpm
+const final = list => list.at(-1)
+const cumulative = numbers => {
+  let total = 0
+  return numbers.map(number => total += number)
+}
+const repeat = (items, times) => Array.from({ length: times }, () => items).flat()
+const wordPattern = /[a-z0-9]+(?:['’][a-z]+)*/gi
+const conjunctions = new Set(['while', 'when', 'but', 'because', 'and', 'then'])
+const modifiers = new Set(['with', 'at', 'from', 'before', 'after'])
+const weakEndings = new Set(['and', 'the', 'of', 'to', 'a', 'with', 'at'])
+const shortConnectors = new Set(['ˈɔn ', 'ðə ', 'ə ', 'əv ', 'tə ', 'ənd ', 'æt '])
+
+function pauseProbabilities(matches, weights) {
+  const words = matches.map(match => match[0].toLowerCase().replaceAll('’', "'"))
+  return words.map((right, i) => {
+    if (!i) return 0
+    const left = words[i - 1]
+    const features = ['bias', 'L:' + left, 'R:' + right, 'LR:' + left + ' ' + right, 'suffix:' + left.slice(-3)]
+    if (i + 1 < words.length) features.push('RR:' + right + ' ' + words[i + 1])
+    return 1 / (1 + Math.exp(-sum(features.map(feature => weights[feature] ?? 0))))
+  })
+}
+
+function lyricLines(text, matches, words, sizes, pauses) {
+  const clauses = new Set()
+  const breaks = words.map((word, i) => {
+    if (!i) return 0
+    const previous = matches[i - 1]
+    const gap = text.slice(previous.index + previous[0].length, matches[i].index)
+    const next = word.text.toLowerCase()
+    const conjunction = conjunctions.has(next)
+    if (conjunction || pauses[i] >= 0.7) clauses.add(i)
+    let cue = conjunction ? 3 : modifiers.has(next) ? 1 : 0
+    if (/[,;:.!?\n]/.test(gap)) cue = Math.max(cue, 2.6)
+    return Math.max(cue, pauses[i] >= 0.25 ? pauses[i] * 3 : 0)
+  })
+
+  const target = sum(sizes) / sizes.length
+  const best = Array(words.length + 1)
+  best[words.length] = { cost: 0, lines: [] }
+  for (let start = words.length - 1; start >= 0; start--) {
+    let syllables = 0
+    let choice = { cost: Infinity, lines: [] }
+    for (let end = start + 1; end <= words.length; end++) {
+      syllables += words[end - 1].syllables.length
+      if (syllables > Math.max(10, target + 2) && end > start + 1) break
+      const density = syllables + 0.4 * (end - start - 1)
+      let cost = best[end].cost + ((density - target) ** 2 + 10)
+      if (weakEndings.has(words[end - 1].text.toLowerCase())) cost += 30
+      if (end < words.length) cost += 8 - 13 * breaks[end]
+      if (cost < choice.cost) choice = { cost, lines: [words.slice(start, end), ...best[end].lines] }
+    }
+    best[start] = choice
+  }
+
+  const { lines } = best[0]
+  const syllables = syllableCount(words)
+  if (lines.length >= sizes.length || syllables >= 20) return lines
+  let boundary = words.length
+  for (let n = lines.length - 1; n > 0; n--) {
+    boundary -= lines[n].length
+    if (!clauses.has(boundary) || words.length - boundary < 2) continue
+    if (lines.length + n <= sizes.length) return [...lines.slice(0, n), ...lines]
+    if (breaks[lines[0].length] >= 1 && lines[0].length >= 3) return [lines[0], ...lines]
+    return lines
+  }
+  let passes = Math.floor(sizes.length / lines.length)
+  if (syllables > 10) passes = Math.min(passes, Math.max(1, Math.floor(sum(sizes) / syllables)))
+  return repeat(lines, passes)
+}
+
+function distribute(lines, phrases) {
+  const words = lines.flat()
+  const boundaries = new Set(cumulative(lines.map(line => line.length)))
+  const syllables = [0, ...cumulative(words.map(word => word.syllables.length))]
+  const beats = phrases.map(phrase => sum(phrase.map(note => note[1])))
+  const density = final(syllables) / sum(beats)
+  const counts = phrases.map(phrase => phrase.length)
+  const noteEnds = cumulative(counts)
+  if (final(noteEnds) === final(syllables) && noteEnds.every(end => syllables.includes(end))) {
+    const ends = [0, ...noteEnds.map(end => syllables.indexOf(end))]
+    return ends.slice(1).map((end, i) => words.slice(ends[i], end))
+  }
+  if (lines.length === phrases.length &&
+      lines.every((line, i) => syllableCount(line) <= Math.min(1.7 * density * beats[i], counts[i] + 1))) {
+    return lines
+  }
+
+  const cache = new Map()
+  function best(i, start) {
+    if (i === phrases.length) return { cost: start === words.length ? 0 : Infinity, lines: [] }
+    const key = i * (words.length + 1) + start
+    if (cache.has(key)) return cache.get(key)
+    let choice = { cost: Infinity, lines: [] }
+    const max = words.length - (phrases.length - i - 1)
+    for (let end = start + 1; end <= max; end++) {
+      const tail = best(i + 1, end)
+      const load = syllables[end] - syllables[start]
+      let cost = tail.cost + (load - density * beats[i]) ** 2
+      cost += 2 * Math.max(0, load - counts[i]) ** 2
+      if (!boundaries.has(end)) cost += weakEndings.has(words[end - 1].text.toLowerCase()) ? 24 : 6
+      if (cost < choice.cost) choice = { cost, lines: [words.slice(start, end), ...tail.lines] }
+    }
+    cache.set(key, choice)
+    return choice
+  }
+  return best(0, 0).lines
+}
+
+function saintsResponse(score, words, pauses, connectors, unfinished) {
+  const [call, answer, ...ending] = score.phrases
+  const syllables = cumulative(words.map(word => word.syllables.length))
+  let best
+  for (let end = 2; end < words.length - 1; end++) {
+    const count = syllables[end - 1]
+    if (count > Math.min(call.length, answer.length) + 1) break
+    if (count < 5 || unfinished.has(words[end - 1].text.toLowerCase())) continue
+    const connector = connectors.has(words[end].text.toLowerCase())
+    if (!connector && pauses[end] < 0.7) continue
+    if (final(syllables) - count > noteCount(ending) + ending.length) continue
+    const tail = distribute([words.slice(end)], ending)
+    if (tail.some((line, i) => syllableCount(line) > ending[i].length + 1)) continue
+    const quality = pauses[end] + 0.75 * Number(connector) - 0.12 * Math.abs(count - 7)
+    if (!best || quality > best.quality) best = { quality, end, tail }
+  }
+  if (best) return [words.slice(0, best.end), words.slice(0, best.end), ...best.tail]
+}
+
+function fillShortClip(score, lines, pauses, connectors, unfinished) {
+  if (duration(score) >= 17) return { score, lines }
+  // Word identity distinguishes the user's repeated words from automatic repeats.
+  const words = [...new Set(lines.flat())]
+  const syllables = cumulative(words.map(word => word.syllables.length))
+  const { bpm, chords, phrases } = score
+  let best
+  for (let count = 1; count < Math.min(3, phrases.length); count++) {
+    const opening = phrases.slice(0, count)
+    const bars = Math.floor(phrases[count][0][0] / 4)
+    const notes = noteCount(opening)
+    for (let end = 1; end <= words.length; end++) {
+      const load = syllables[end - 1]
+      const complete = end === words.length
+      if (load > notes + count) break
+      if (end < count || (!complete && (end < 2 || load < notes * 0.45))) continue
+      if (!complete && unfinished.has(words[end - 1].text.toLowerCase())) continue
+      const boundary = complete ? 0.65 : pauses[end] + 0.7 * Number(connectors.has(words[end].text.toLowerCase()))
+      for (let copies = 1; copies <= 8; copies++) {
+        const seconds = 240 * (chords.length + copies * bars) / bpm
+        if (seconds > 22) break
+        if (seconds < 17) continue
+        const cost = Math.abs(seconds - 18.5) * 0.35 + Math.max(0, seconds - 20)
+          + copies * 0.24 + Math.abs(load - notes) / notes - boundary * 2
+        if (!best || cost < best.cost) best = { cost, opening, bars, end, copies }
+      }
+    }
+  }
+  if (!best) return { score, lines }
+  const { opening, bars, end, copies } = best
+  const shift = (group, offset) => group.map(phrase => phrase.map(([at, d, pitch]) => [at + offset, d, pitch]))
+  const repeats = Array.from({ length: copies }, (_, i) => shift(opening, 4 * bars * i)).flat()
+  const refrain = distribute([words.slice(0, end)], opening)
+  return {
+    score: { bpm, chords: [...repeat(chords.slice(0, bars), copies), ...chords],
+      phrases: [...repeats, ...shift(phrases, 4 * bars * copies)] },
+    lines: [...repeat(refrain, copies), ...lines],
+  }
+}
+
+function arrange(song, entry, lines, words, pauses, pauseModel) {
+  const connectors = new Set(pauseModel.connectors)
+  const unfinished = new Set([...pauseModel.unfinished, ...connectors])
+  if (song === 'saints') {
+    const response = saintsResponse(entry.score, words, pauses, connectors, unfinished)
+    if (response) return { score: entry.score, lines: response }
+  }
+  if (lines.every(line => line === lines[0])) {
+    const short = !['twinkle', 'jingle'].includes(song) && syllableCount(lines[0]) <= 5
+    lines = lines.slice(0, short ? 3 : 4)
+  }
+  const total = syllableCount(lines.flat())
+  const choose = count => entry.shortArrangements.find(variant => variant.maxLines >= count)?.score ?? entry.score
+  const variant = entry.shortArrangements.find(({ maxLines, score }) =>
+    total >= 20 && maxLines <= lines.flat().length && Math.abs(noteCount(score.phrases) - total) <= 1)
+  const score = variant?.score ?? choose(lines.length)
+  return fillShortClip(score, distribute(lines, score.phrases), pauses, connectors, unfinished)
+}
+
+function fit(syllables, originalNotes) {
+  const notes = [...originalNotes]
+  while (notes.length < syllables.length) {
+    let chosen = 0
+    let best = -Infinity
+    notes.forEach((note, i) => {
+      const weight = note[1] * (i === notes.length - 1 ? 0.76 : 1)
+      if (weight > best) {
+        chosen = i
+        best = weight
+      }
+    })
+    const [start, length, pitch] = notes[chosen]
+    notes.splice(chosen, 1, [start, length / 2, pitch], [start + length / 2, length / 2, pitch])
+  }
+  const [at, length, pitch] = final(notes)
+  if (syllables.length > 1 && final(syllables).includes('ə') &&
+      !syllables.at(-2).endsWith(' ') && length > 1.35) {
+    const release = Math.min(0.9, length * 0.4)
+    const head = fit(syllables.slice(0, -1), [...notes.slice(0, -1), [at, length - release, pitch]])
+    return { parts: [...head.parts, final(syllables)],
+      notes: [...head.notes, [at + length - release, release, pitch]] }
+  }
+  const weights = syllables.map(p => shortConnectors.has(p) ? 0.58 : p.includes('ˈ') ? 1.45 : 1)
+  weights[weights.length - 1] = 1.85
+  const scale = sum(notes.map(note => note[1])) / sum(weights)
+  const cache = new Map()
+  function place(i, start) {
+    if (i === syllables.length) return { cost: start === notes.length ? 0 : Infinity, parts: [] }
+    const key = i * (notes.length + 1) + start
+    if (cache.has(key)) return cache.get(key)
+    let best = { cost: Infinity, parts: [] }
+    let span = 0
+    for (let end = start + 1; end <= notes.length - (syllables.length - i - 1); end++) {
+      span += notes[end - 1][1]
+      const tail = place(i + 1, end)
+      let cost = tail.cost + (span / scale - weights[i]) ** 2
+      if (shortConnectors.has(syllables[i])) cost += 6 * Math.max(0, span - 0.65) ** 2
+      if (cost < best.cost) {
+        best = { cost, parts: [syllables[i], ...Array(end - start - 1).fill(null), ...tail.parts] }
+      }
+    }
+    cache.set(key, best)
+    return best
+  }
+  const { parts } = place(0, 0)
+  const split = notes.findIndex((note, i) => i < notes.length - 1 && note[1] >= 1.5 && shortConnectors.has(parts[i]))
+  if (split !== -1) {
+    const [start, length, pitch] = notes[split]
+    notes.splice(split, 1, [start, 0.5, pitch], [start + 0.5, length - 0.5, pitch])
+    return fit(syllables, notes)
+  }
+  return { parts, notes }
+}
+
+export function planClip(catalog, song, text, pronounce) {
+  const entry = catalog.songs[song]
+  if (!entry) throw new Error('Choose a song.')
+  const matches = [...text.matchAll(wordPattern)]
+  if (!matches.length) throw new Error('Enter some English words.')
+  const words = matches.map(match => ({ text: match[0], syllables: pronounce(match[0]) }))
+  const count = syllableCount(words)
+  if (count > entry.maxSyllables) {
+    throw new Error(`Your lyrics have ${count} syllables. Try ${entry.maxSyllables} or fewer for this tune.`)
+  }
+  const pauses = pauseProbabilities(matches, catalog.pauseModel.weights)
+  const sizes = entry.score.phrases.map(phrase => phrase.length)
+  const planned = lyricLines(text, matches, words, sizes, pauses)
+  const { score, lines } = arrange(song, entry, planned, words, pauses, catalog.pauseModel)
+  const round = value => Number(value.toFixed(6))
+  const cues = []
+  const groups = score.phrases.map((phrase, i) => {
+    const start = phrase[0][0]
+    const relative = phrase.map(([at, d, key]) => [round(at - start), round(d), key])
+    const { parts, notes } = fit(lines[i].flatMap(word => word.syllables), relative)
+    const starts = notes.filter((_, index) => parts[index]).map(note => note[0])
+    starts.push(final(notes)[0] + final(notes)[1])
+    let index = 0
+    const seconds = beat => (start + beat) * 60 / score.bpm
+    for (const word of lines[i]) {
+      const begin = seconds(starts[index])
+      index += word.syllables.length
+      cues.push({ text: word.text, start: begin, end: seconds(starts[index]) })
+    }
+    return { start, parts, notes }
+  })
+  return { ...score, groups, words: cues }
+}
