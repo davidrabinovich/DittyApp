@@ -15,6 +15,7 @@ const wordPattern = /[a-z0-9]+(?:['’][a-z]+)*/gi
 const conjunctions = new Set(['while', 'when', 'but', 'because', 'and', 'then'])
 const modifiers = new Set(['with', 'at', 'from', 'before', 'after'])
 const weakEndings = new Set(['and', 'the', 'of', 'to', 'a', 'with', 'at'])
+const dependentEndings = new Set([...weakEndings, 'on', 'into', 'its', 'my', 'your', 'our', 'their', 'his', 'her'])
 const shortConnectors = new Set(['ˈɔn ', 'ðə ', 'ə ', 'əv ', 'tə ', 'ənd ', 'æt '])
 
 function pauseProbabilities(matches, weights) {
@@ -86,6 +87,10 @@ function distribute(lines, phrases) {
   const noteEnds = cumulative(counts)
   if (final(noteEnds) === final(syllables) && noteEnds.every(end => syllables.includes(end))) {
     const ends = [0, ...noteEnds.map(end => syllables.indexOf(end))]
+    // Keep exact matches elsewhere when a possessive belongs after the breath.
+    for (let i = 1; i < ends.length - 1; i++) {
+      if (ends[i] - ends[i - 1] > 1 && dependentEndings.has(words[ends[i] - 1].text.toLowerCase())) ends[i]--
+    }
     return ends.slice(1).map((end, i) => words.slice(ends[i], end))
   }
   if (lines.length === phrases.length &&
@@ -105,7 +110,8 @@ function distribute(lines, phrases) {
       const load = syllables[end] - syllables[start]
       let cost = tail.cost + (load - density * beats[i]) ** 2
       cost += 2 * Math.max(0, load - counts[i]) ** 2
-      if (!boundaries.has(end)) cost += weakEndings.has(words[end - 1].text.toLowerCase()) ? 24 : 6
+      if (!boundaries.has(end)) cost += 6
+      if (end < words.length && dependentEndings.has(words[end - 1].text.toLowerCase())) cost += 24
       if (cost < choice.cost) choice = { cost, lines: [words.slice(start, end), ...tail.lines] }
     }
     cache.set(key, choice)
@@ -175,14 +181,38 @@ function fillShortClip(score, lines, pauses, connectors, unfinished) {
   }
 }
 
-function arrange(song, entry, lines, words, pauses, pauseModel) {
+// A conjunction after a single name often joins the subject. Without a
+// stronger break, fit complete passes to the existing musical phrases.
+function completePasses(score, words) {
+  const phrases = score.phrases
+  const middle = Math.floor(phrases.length / 2)
+  const halves = [phrases.slice(0, middle), phrases.slice(middle)]
+  if (halves.every(half => noteCount(half) + half.length >= syllableCount(words))) {
+    return halves.flatMap(half => distribute([words], half))
+  }
+  return distribute([words], phrases)
+}
+
+function arrange(song, entry, lines, words, pauses, pauseModel, text) {
   const connectors = new Set(pauseModel.connectors)
   const unfinished = new Set([...pauseModel.unfinished, ...connectors])
+  const canRepeatOpening = /[,;:.!?\n]\s*\S/.test(text) || words.some((word, i) =>
+    i >= 2 && i < words.length - 1 && (connectors.has(word.text.toLowerCase()) || pauses[i] >= 0.7))
+  if (!canRepeatOpening && syllableCount(words) > 10 && words.length >= entry.score.phrases.length) {
+    const full = entry.score
+    const { score } = fillShortClip(full, distribute([words], full.phrases), pauses, connectors, unfinished)
+    if (words.length >= score.phrases.length) return { score, lines: completePasses(score, words) }
+  }
   if (song === 'saints') {
     const response = saintsResponse(entry.score, words, pauses, connectors, unfinished)
     if (response) return { score: entry.score, lines: response }
   }
   if (lines.every(line => line === lines[0])) {
+    // Retain the answer and contrasting sections when the whole tune fits.
+    const full = entry.score
+    if (duration(full) >= 17 && full.phrases.every(phrase => syllableCount(words) <= phrase.length + 1)) {
+      return { score: full, lines: full.phrases.map(() => words) }
+    }
     const short = !['twinkle', 'jingle'].includes(song) && syllableCount(lines[0]) <= 5
     lines = lines.slice(0, short ? 3 : 4)
   }
@@ -232,7 +262,8 @@ function fit(syllables, originalNotes) {
       const tail = place(i + 1, end)
       let cost = tail.cost + (span / scale - weights[i]) ** 2
       if (shortConnectors.has(syllables[i])) cost += 6 * Math.max(0, span - 0.65) ** 2
-      if (cost < best.cost) {
+      // Keep the earlier boundary on floating-point ties across runtimes.
+      if (cost < best.cost - 1e-10) {
         best = { cost, parts: [syllables[i], ...Array(end - start - 1).fill(null), ...tail.parts] }
       }
     }
@@ -262,7 +293,7 @@ export function planClip(catalog, song, text, pronounce) {
   const pauses = pauseProbabilities(matches, catalog.pauseModel.weights)
   const sizes = entry.score.phrases.map(phrase => phrase.length)
   const planned = lyricLines(text, matches, words, sizes, pauses)
-  const { score, lines } = arrange(song, entry, planned, words, pauses, catalog.pauseModel)
+  const { score, lines } = arrange(song, entry, planned, words, pauses, catalog.pauseModel, text)
   // Repeat a complete tiny hook on long phrases instead of stretching a single vowel for seconds.
   if (count <= 2) {
     score.phrases.forEach((phrase, i) => {

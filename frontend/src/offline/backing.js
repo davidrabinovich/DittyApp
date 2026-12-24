@@ -5,7 +5,7 @@ const CHORDS = { I: [36, [60, 64, 67]], IV: [41, [60, 65, 69]], V: [43, [59, 62,
 const BANDS = {
   saints: [56, 0, 61, 58, 'brass'],
   jingle: [10, 0, 48, 32, 'sleigh'],
-  joy: [60, 45, 48, 42, 'orchestra'],
+  joy: [42, 45, 48, 43, 'orchestra'],
   twinkle: [8, 4, 49, 33, 'pop'],
   jacques: [21, 24, 45, 32, 'swing'],
   london: [71, 0, 48, 33, 'march'],
@@ -84,7 +84,7 @@ function groupEvents(chords, style) {
         note(9, at + 0.5, 0.17, 38, 62)
       } else {
         note(9, at, 0.22, 42, 75)
-        note(9, at + upbeat, 0.18, style === 'sleigh' ? 54 : 42, 85)
+        note(9, at + upbeat, 0.18, style === 'sleigh' ? 83 : 42, 85)
       }
       if (beat === 0 && bar % 4 === 0) note(9, at, 1, 49, 78)
       if (pickup && beat === 3) {

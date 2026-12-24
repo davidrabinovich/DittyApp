@@ -16,7 +16,7 @@ CHORDS = {"I": (36, (60, 64, 67)), "IV": (41, (60, 65, 69)), "V": (43, (59, 62, 
 BANDS = {
     "saints": (56, 0, 61, 58, "brass"),
     "jingle": (10, 0, 48, 32, "sleigh"),
-    "joy": (60, 45, 48, 42, "orchestra"),
+    "joy": (42, 45, 48, 43, "orchestra"),
     "twinkle": (8, 4, 49, 33, "pop"),
     "jacques": (21, 24, 45, 32, "swing"),
     "london": (71, 0, 48, 33, "march"),
@@ -137,7 +137,7 @@ def accompaniment(song, arrangement):
                     9,
                     at + (2 / 3 if swing else 0.5),
                     0.18,
-                    54 if style == "sleigh" else 42,
+                    83 if style == "sleigh" else 42,
                     85,
                 )
             if i == 0 and bar % 4 == 0:

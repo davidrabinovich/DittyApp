@@ -1,5 +1,6 @@
 """Fit complete lyric lines to consecutive musical phrases."""
 
+import re
 from functools import lru_cache
 from itertools import accumulate, chain, pairwise
 
@@ -18,6 +19,10 @@ EDITS = {
 STANDARD = {3: (0, 1, 3)}
 CONNECTORS = {"and", "but", "then", "because", "while", "when", "although", "so", "yet", "or"}
 UNFINISHED = {"a", "an", "the", "of", "to", "with", "from", "for", "at", "in", "on"}
+
+
+DEPENDENT_ENDINGS = {"and", "the", "a", "with", "to", "at", "of", "on", "into",
+                     "its", "my", "your", "our", "their", "his", "her"}
 
 
 def written_words(lines):
@@ -65,6 +70,10 @@ def distribute(lines, phrases):
     # Prefer a complete, syllable-for-note setting when the word ends align.
     if set(accumulate(counts)).issubset(syllables) and sum(counts) == syllables[-1]:
         ends = [0] + [syllables.index(n) for n in accumulate(counts)]
+        # Move a dependent word across the breath without shifting earlier lines.
+        for i in range(1, len(ends) - 1):
+            if ends[i] - ends[i - 1] > 1 and words[ends[i] - 1].text.lower() in DEPENDENT_ENDINGS:
+                ends[i] -= 1
         return [words[a:b] for a, b in pairwise(ends)]
     if len(lines) == len(phrases) and all(
         sum(len(w.syllables) for w in line) <= min(1.7 * density * span, len(notes) + 1)
@@ -84,16 +93,8 @@ def distribute(lines, phrases):
             cost += 2 * max(0, load - counts[i]) ** 2
             if j not in boundaries:
                 cost += 6
-                if words[j - 1].text.lower() in (
-                    "and",
-                    "the",
-                    "of",
-                    "to",
-                    "a",
-                    "with",
-                    "at",
-                ):
-                    cost += 18
+            if j < len(words) and words[j - 1].text.lower() in DEPENDENT_ENDINGS:
+                cost += 24
             if cost < choice[0]:
                 choice = cost, [words[start:j], *tail]
         return choice
@@ -228,15 +229,42 @@ def saints_response(lines, text):
         return layout, [words[:end], words[:end], *tail]
 
 
+def complete_passes(phrases, words):
+    middle = len(phrases) // 2
+    halves = (phrases[:middle], phrases[middle:])
+    count = sum(len(word.syllables) for word in words)
+    if all(sum(map(len, half)) + len(half) >= count for half in halves):
+        return [line for half in halves for line in distribute([words], half)]
+    return distribute([words], phrases)
+
+
 def arrange_clip(song, lines, text):
+    words = written_words(lines)
+    full = score(song)
+    if sum(len(word.syllables) for word in words) > 10 and len(words) >= len(full[2]):
+        pauses = boundary_scores(text)
+        # A conjunction after just a name can join the subject, not two clauses.
+        can_repeat = re.search(r"[,;:.!?\n]\s*\S", text) or any(
+            words[i].text.lower() in CONNECTORS or pauses.get(i, 0) >= 0.7
+            for i in range(2, len(words) - 1)
+        )
+        if not can_repeat:
+            layout, _ = fill_short_clip(full, distribute([words], full[2]), text)
+            if len(words) >= len(layout[2]):
+                return layout, complete_passes(layout[2], words)
+
     if song == "saints":
         response = saints_response(lines, text)
         if response is not None:
             return response
-    layout, lines = arrange(song, lines)
-    layout, lines = fill_short_clip(layout, lines, text)
-    words = written_words(lines)
     count = sum(len(word.syllables) for word in words)
+    # Retain the answer and contrasting sections when the whole tune fits.
+    if (all(line is lines[0] for line in lines) and 240 * len(full[1]) / full[0] >= 17
+            and all(count <= len(phrase) + 1 for phrase in full[2])):
+        layout, lines = full, [words] * len(full[2])
+    else:
+        layout, lines = arrange(song, lines)
+        layout, lines = fill_short_clip(layout, lines, text)
     if count <= 2:
         bpm, _, phrases = layout
         for i, phrase in enumerate(phrases):

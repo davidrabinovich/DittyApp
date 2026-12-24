@@ -44,8 +44,8 @@ for (const song of Object.keys(catalog.songs)) {
   }
 }
 test('Avery releases its final unstressed vowel on a held cadence', async () => {
-  const pronounce = await preparePronouncer(shared[2], vocab)
-  const score = planClip(catalog, 'mary', shared[2], pronounce)
+  const pronounce = await preparePronouncer('Avery', vocab)
+  const score = planClip(catalog, 'mary', 'Avery', pronounce)
   const { parts, notes } = score.groups.find(group => group.parts.join('') === pronounce('Avery').join(''))
   const last = parts.lastIndexOf('i ')
   assert.ok(last >= 0)

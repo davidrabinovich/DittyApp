@@ -16,6 +16,9 @@ NODE = shutil.which("node")
 CASES = (
     "hello",
     "hey you",
+    "Avery and I went to Universal on Saturday",
+    "The extraordinary caterpillar turned into a beautiful butterfly before sunrise",
+    "mary had a little lamb little lamb little lamb mary had a little lamb its fleece was white as snow",
     "is Avery coming then we can order lunch",
     "lev ate a lot of ziti then went to universal and puked on the simpsons ride",
     "my friends brought bread and tea",

@@ -138,7 +138,8 @@ def fit(line, notes):
             cost += (span / scale - weights[i]) ** 2
             if line[i] in weak:
                 cost += 6 * max(0, span - 0.65) ** 2
-            if cost < best[0]:
+            # Keep the earlier boundary on floating-point ties across runtimes.
+            if cost < best[0] - 1e-10:
                 best = cost, [line[i]] + [None] * (end - k - 1) + rest
         return best
 
