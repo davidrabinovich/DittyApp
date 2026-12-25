@@ -1,6 +1,5 @@
 import { Capacitor } from '@capacitor/core'
 import { Filesystem } from '@capacitor/filesystem'
-import { readStats, recordVideo, clearStats } from './renderStats.js'
 import { useEffect, useRef, useState } from 'react'
 import { MediaBackground, MediaControls } from './Media.jsx'
 import { useMedia } from './useMedia.js'
@@ -17,8 +16,6 @@ function removeVideo({ uri }) {
 export default function App() {
   const media = useMedia({ persist: !onPhone })
   const player = useRef(null)
-  const [statistics, setStatistics] = useState(null)
-  const [editorPanel, setEditorPanel] = useState('lyrics')
   const [duration, setDuration] = useState(20)
   const [videoInfo, setVideoInfo] = useState({})
   const videoLength = videoInfo.url === media.urls[0] ? videoInfo.length || 0 : 0
@@ -125,10 +122,8 @@ export default function App() {
     setError('')
     setVideoProgress(0)
     try {
-      const started = performance.now()
       const track = await renderSong(data, (_, progress) => setVideoProgress(progress), onPhone ? document : undefined)
       if (onPhone) {
-        const ready = performance.now()
         setVideoProgress(0.55)
         const video = await runForegroundExport(document, signal => {
           setVideoProgress(0.55)
@@ -141,7 +136,6 @@ export default function App() {
         setVersions(current => [result, ...current.slice(0, 1)])
         setRemix('')
         setTune(data.song)
-        recordVideo(data, ready - started, performance.now() - ready)
         return
       }
       audio.src = track.audio
@@ -205,32 +199,7 @@ export default function App() {
   }
 
   return <main className="ditty-studio">
-    <header className="studio-header"><strong>Ditty</strong><span>Create a lyric video</span>
-      {onPhone && !busy && !videoResult && <button className="preview-toggle stats-toggle" type="button"
-        aria-expanded={!!statistics} onClick={() => setStatistics(statistics ? null : readStats())}>
-        {statistics ? 'Close' : 'Stats'}
-      </button>}
-    </header>
-    {statistics && <section className="studio-stats">
-      <h2>Videos on this device</h2>
-      <p>Only totals are stored. Times include pauses and repeat renders.</p>
-      {Object.keys(statistics).length === 0 && <p>Make a video to see your stats.</p>}
-      {songs.filter(([id]) => statistics[id]).sort(([a], [b]) => statistics[b].videos - statistics[a].videos)
-        .map(([id, { title }]) => {
-          const row = statistics[id]
-          const average = value => (value / row.videos).toFixed(1)
-          return <p key={id}><strong>{title} ({row.videos})</strong><br />
-            {average(row.words)} words per video, {(row.letters / row.words).toFixed(1)} letters per word<br />
-            Average song time {average(row.songMs / 1000)}s, video time {average(row.videoMs / 1000)}s</p>
-        })}
-      {Object.keys(statistics).length > 0 && <button type="button" onClick={() => {
-        if (window.confirm('Clear all video statistics on this device?')) {
-          clearStats()
-          setStatistics({})
-        }
-      }}>Clear stats</button>}
-    </section>}
-    <section className="studio-preview" aria-label="Lyric player" hidden={!!videoResult || makingVideo || !!statistics}>
+    <section className="studio-preview" aria-label="Lyric player" hidden={!!videoResult || makingVideo || (!song && !media.urls.length)}>
       <Stage song={previewing ? null : song} player={player} busy={busy}>
         <MediaBackground media={media} player={player} song={!previewing && song} duration={song ? duration : 20}
           onVideoLength={length => setVideoInfo({ url: media.urls[0], length })} />
@@ -313,12 +282,7 @@ export default function App() {
       {savedToPhotos && <span className="sr-only" role="status">Video saved to Photos.</span>}
       {error && <p role="alert">{error}</p>}
     </section>}
-    <form className="studio-editor" onSubmit={sing} hidden={!!videoResult || makingVideo || !!statistics}>
-      <div className="studio-switch" role="group" aria-label="Editor options">
-        <button type="button" aria-pressed={editorPanel === 'lyrics'} onClick={() => setEditorPanel('lyrics')}>Song &amp; lyrics</button>
-        <button type="button" aria-pressed={editorPanel === 'background'} onClick={() => setEditorPanel('background')}>Background</button>
-      </div>
-      <div className="studio-panel" hidden={editorPanel !== 'lyrics'}>
+    <form className="studio-editor" onSubmit={sing} hidden={!!videoResult || makingVideo}>
       <div className="song-heading">
         <label htmlFor="song">Song</label>
         <button type="button" className="preview-toggle" onClick={togglePreview}
@@ -337,22 +301,11 @@ export default function App() {
       <label>Lyrics
         <textarea name="text" required maxLength={240} disabled={busy || exporting}
           aria-describedby={lyricLimit ? 'lyric-limit' : undefined}
-          onInvalid={event => {
-            if (editorPanel !== 'lyrics') {
-              event.preventDefault()
-              const field = event.currentTarget
-              setEditorPanel('lyrics')
-              requestAnimationFrame(() => field.focus())
-            }
-          }} placeholder="Type your own words…" rows={4} />
+          placeholder="Type your own words…" rows={4} />
         {lyricLimit && <small id="lyric-limit">Up to {lyricLimit} syllables for this tune</small>}
       </label>
-      </div>
-      <div className="studio-panel" hidden={editorPanel !== 'background'}>
-        <p className="studio-hint">Add your own media or use the animated text background.</p>
       <MediaControls media={media} duration={song ? duration : 20} timingKnown={!!song} videoLength={videoLength}
         disabled={busy || exporting} />
-      </div>
       <button disabled={busy || exporting || !songs.length}>
         {busy ? 'Making your song…' :
           onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}

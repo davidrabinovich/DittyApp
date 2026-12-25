@@ -1,14 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reuseRecentTracks } from './trackCache.js'
-import { summarize } from './renderStats.js'
-
-test('counts completed videos without storing lyrics or individual entries', () => {
-  const row = summarize(undefined, 'Avery loves Universal', 1200, 22000)
-  const next = summarize(row, 'Hey you', 800, 21000)
-  assert.deepEqual(next, { videos: 2, words: 5, letters: 25, songMs: 2000, videoMs: 43000 })
-})
-
 test('reuse audio only for an exact lyric and tune match', async () => {
   let calls = 0
   const render = reuseRecentTracks(async () => ++calls)

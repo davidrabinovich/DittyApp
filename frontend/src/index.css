@@ -133,18 +133,11 @@ select { margin-bottom: 20px }
 .trim input { width: 100%; margin: 8px 0 0; accent-color: #c4ff67 }
 
 body { background: radial-gradient(ellipse at 18% 5%, #24193c 0%, #101013 57%) fixed }
-.ditty-studio { grid-template-rows: auto 1fr; align-content: start; align-items: start; gap: clamp(16px, 3vw, 40px) }
-.studio-header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid #ffffff23; padding-bottom: 14px }
-.studio-header strong { font-size: 28px; letter-spacing: -.06em; color: #c4ff67 }
-.studio-header span, .studio-hint { color: #c6c2cf; font-size: 14px }
+.ditty-studio { align-content: start; align-items: start; gap: clamp(16px, 3vw, 40px) }
+.studio-hint { color: #c6c2cf; font-size: 14px }
 .studio-preview { padding: 8px; border: 1px solid #ffffff23; border-radius: 24px; background: #171420 }
 .studio-editor { padding: 16px; background: #1a1722; border: 1px solid #ffffff23; border-radius: 22px }
-.studio-switch { display: flex; gap: 6px; padding: 5px; background: #100e16; border-radius: 14px }
-.studio-switch button { margin: 0; min-height: 44px; padding: 6px 8px; font-size: 14px; border: 0; background: transparent; color: #dbd6e5 }
-.studio-switch button[aria-pressed="true"] { background: #373047; color: white }
-.studio-panel { margin-top: 16px }
-.studio-panel label:last-child { margin-bottom: 0 }
-.studio-panel textarea { background: #131019 }
+.studio-editor textarea { background: #131019 }
 .studio-preview .stage { background: radial-gradient(ellipse at center, #49246a, #130b20 75%) }
 .video-result, .video-progress { align-self: center }
 @media (max-width: 820px) {
@@ -152,8 +145,6 @@ body { background: radial-gradient(ellipse at 18% 5%, #24193c 0%, #101013 57%) f
   .studio-preview .stage { max-height: 35svh }
 }
 
-.studio-header .stats-toggle { margin: 0 0 0 auto; min-height: 44px; width: auto }
-.studio-stats { grid-column: 1 / -1; width: min(100%, 520px); justify-self: center }
 
 .video-result h2 { margin: 0 0 12px; font-size: 21px; letter-spacing: -.03em }
 .video-result video { max-height: 37svh; object-fit: contain }
@@ -167,3 +158,5 @@ body { background: radial-gradient(ellipse at 18% 5%, #24193c 0%, #101013 57%) f
 .remix-panel small { display: block; margin-top: 10px; color: #ffda99 }
 .video-result .edit-cut { background: transparent; color: #dbd6e5; border: 0 }
 .video-result > small { text-align: center; display: block }
+
+.ditty-studio:has(.studio-preview[hidden]) > .studio-editor { grid-column: 1 / -1; width: min(100%, 520px); justify-self: center }
