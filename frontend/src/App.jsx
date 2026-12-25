@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core'
+import { Filesystem } from '@capacitor/filesystem'
+import { readStats, recordVideo, clearStats } from './renderStats.js'
 import { useEffect, useRef, useState } from 'react'
 import { MediaBackground, MediaControls } from './Media.jsx'
 import { useMedia } from './useMedia.js'
@@ -7,9 +10,15 @@ import { exportVideo } from './exportVideo.js'
 import { listTunes, onPhone, previewSource, renderSong, shareVideo } from './phone.js'
 import { saveVideoToPhotos } from './nativePhotos.js'
 
+function removeVideo({ uri }) {
+  void Filesystem.deleteFile({ path: uri }).catch(error => console.warn('Could not remove temporary video', error))
+}
+
 export default function App() {
   const media = useMedia({ persist: !onPhone })
   const player = useRef(null)
+  const [statistics, setStatistics] = useState(null)
+  const [editorPanel, setEditorPanel] = useState('lyrics')
   const [duration, setDuration] = useState(20)
   const [videoInfo, setVideoInfo] = useState({})
   const videoLength = videoInfo.url === media.urls[0] ? videoInfo.length || 0 : 0
@@ -25,16 +34,25 @@ export default function App() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
-  const [videoResult, setVideoResult] = useState(null)
+  const [versions, setVersions] = useState([])
+  const [videoResult, previous] = versions
+  const [remix, setRemix] = useState('')
+  const title = id => songs.find(([slug]) => slug === id)?.[1].title
+  const savedToPhotos = videoResult?.saved
   const [videoAction, setVideoAction] = useState('')
-  const [savedToPhotos, setSavedToPhotos] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const playerMenu = useRef(null)
   const makingVideo = onPhone && busy
 
-  useEffect(() => () => {
-    if (videoResult) URL.revokeObjectURL(videoResult.url)
-  }, [videoResult])
+  // Keep both cuts while comparing. The editor owns the lyrics and background.
+  const retained = useRef([])
+  useEffect(() => {
+    for (const video of retained.current) {
+      if (!versions.some(version => version.uri === video.uri)) removeVideo(video)
+    }
+    retained.current = versions
+  }, [versions])
+  useEffect(() => () => retained.current.forEach(removeVideo), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,33 +113,35 @@ export default function App() {
 
   async function sing(event) {
     event.preventDefault()
+    await makeVersion(Object.fromEntries(new FormData(event.currentTarget)))
+  }
+
+  async function makeVersion(data) {
     stopPreview()
-    const data = Object.fromEntries(new FormData(event.currentTarget))
     const audio = player.current
     audio.pause()
     setSong(null)
     setBusy(true)
     setError('')
-    setSavedToPhotos(false)
     setVideoProgress(0)
-    let context
     try {
-      if (onPhone) {
-        context = new AudioContext()
-        // Unlock Web Audio during the tap while song generation runs independently.
-        void context.resume().catch(() => {})
-      }
+      const started = performance.now()
       const track = await renderSong(data, (_, progress) => setVideoProgress(progress), onPhone ? document : undefined)
       if (onPhone) {
+        const ready = performance.now()
         setVideoProgress(0.55)
         const video = await runForegroundExport(document, signal => {
           setVideoProgress(0.55)
           return exportVideo({
-            song: track, media, context, signal, mp4Only: true,
+            song: track, media, signal, mp4Only: true,
             onProgress: progress => setVideoProgress(0.55 + 0.44 * progress),
           })
         })
-        setVideoResult({ ...video, url: URL.createObjectURL(video.blob) })
+        const result = { ...video, ...data, url: Capacitor.convertFileSrc(video.uri) }
+        setVersions(current => [result, ...current.slice(0, 1)])
+        setRemix('')
+        setTune(data.song)
+        recordVideo(data, ready - started, performance.now() - ready)
         return
       }
       audio.src = track.audio
@@ -132,7 +152,6 @@ export default function App() {
         ? 'Press play to listen.'
         : e.message || (onPhone ? 'Could not make the video.' : 'Could not play the song.'))
     } finally {
-      if (context && context.state !== 'closed') void context.close().catch(() => {})
       setBusy(false)
       setExporting(false)
     }
@@ -168,9 +187,9 @@ export default function App() {
     try {
       if (action === 'save') {
         await saveVideoToPhotos(videoResult)
-        setSavedToPhotos(true)
+        setVersions([{ ...videoResult, saved: true }, ...versions.slice(1)])
       } else {
-        await shareVideo(videoResult.blob, videoResult.extension)
+        await shareVideo(videoResult)
       }
     } catch (e) {
       setError(e.message || 'Could not ' + action + ' the video.')
@@ -180,13 +199,38 @@ export default function App() {
   }
 
   function discardVideo() {
-    setVideoResult(null)
-    setSavedToPhotos(false)
+    setVersions([])
+    setRemix('')
     setError('')
   }
 
-  return <main>
-    <section aria-label="Lyric player" hidden={!!videoResult || makingVideo}>
+  return <main className="ditty-studio">
+    <header className="studio-header"><strong>Ditty</strong><span>Create a lyric video</span>
+      {onPhone && !busy && !videoResult && <button className="preview-toggle stats-toggle" type="button"
+        aria-expanded={!!statistics} onClick={() => setStatistics(statistics ? null : readStats())}>
+        {statistics ? 'Close' : 'Stats'}
+      </button>}
+    </header>
+    {statistics && <section className="studio-stats">
+      <h2>Videos on this device</h2>
+      <p>Only totals are stored. Times include pauses and repeat renders.</p>
+      {Object.keys(statistics).length === 0 && <p>Make a video to see your stats.</p>}
+      {songs.filter(([id]) => statistics[id]).sort(([a], [b]) => statistics[b].videos - statistics[a].videos)
+        .map(([id, { title }]) => {
+          const row = statistics[id]
+          const average = value => (value / row.videos).toFixed(1)
+          return <p key={id}><strong>{title} ({row.videos})</strong><br />
+            {average(row.words)} words per video, {(row.letters / row.words).toFixed(1)} letters per word<br />
+            Average song time {average(row.songMs / 1000)}s, video time {average(row.videoMs / 1000)}s</p>
+        })}
+      {Object.keys(statistics).length > 0 && <button type="button" onClick={() => {
+        if (window.confirm('Clear all video statistics on this device?')) {
+          clearStats()
+          setStatistics({})
+        }
+      }}>Clear stats</button>}
+    </section>}
+    <section className="studio-preview" aria-label="Lyric player" hidden={!!videoResult || makingVideo || !!statistics}>
       <Stage song={previewing ? null : song} player={player} busy={busy}>
         <MediaBackground media={media} player={player} song={!previewing && song} duration={song ? duration : 20}
           onVideoLength={length => setVideoInfo({ url: media.urls[0], length })} />
@@ -224,9 +268,10 @@ export default function App() {
       <progress aria-labelledby="making-video-title" aria-describedby="video-progress-note"
         max={100} value={Math.floor(videoProgress * 100)} />
       <p id="video-progress-note">Keep Ditty open for the fastest finish. If you leave, work resumes when you return.
-        An interrupted recording starts again from the beginning of the video.</p>
+        An interrupted export restarts when you return.</p>
     </section>}
-    {videoResult && <section className="video-result" aria-label="Finished video">
+    {videoResult && !makingVideo && <section className="video-result" aria-label="Finished video">
+      <h2 aria-live="polite">{title(videoResult.song)}</h2>
       <video controls playsInline controlsList="nodownload noplaybackrate"
         src={videoResult.url} aria-label="Your Ditty video"
         onLoadedMetadata={event => setDuration(event.currentTarget.duration)} />
@@ -237,18 +282,43 @@ export default function App() {
         <button type="button" className="secondary-action" onClick={() => finishVideo('share')} disabled={!!videoAction}>
           {videoAction === 'share' ? 'Opening share sheet…' : 'Share video'}
         </button>
-        <button type="button" className="secondary-action" onClick={discardVideo} disabled={!!videoAction}>
-          {savedToPhotos ? 'Done' : 'Discard video'}
-        </button>
       </div>
+      {previous && <button type="button" className="compare-cut" disabled={!!videoAction} onClick={() => {
+        setVersions([previous, videoResult])
+        setTune(previous.song)
+        setRemix('')
+        setError('')
+      }}>View {title(previous.song)}</button>}
+      {songs.length > versions.length && <div className="remix-panel">
+        <label htmlFor="remix">Try another tune</label>
+        <p className="studio-hint">Keep your lyrics and background. Compare your last two versions.</p>
+        <select id="remix" value={remix} disabled={!!videoAction} onChange={event => {
+          setRemix(event.target.value)
+          setError('')
+        }}>
+          <option value="" disabled>Choose a different tune</option>
+          {songs.filter(([id]) => id !== videoResult.song && id !== previous?.song)
+            .map(([id, { title }]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+        {remix && <>
+          {previous && !previous.saved && <small>This will replace the unsaved version of {title(previous.song)}.</small>}
+          <button type="button" disabled={!!videoAction}
+            onClick={() => makeVersion({ song: remix, text: videoResult.text })}>Make new version</button>
+        </>}
+      </div>}
+      <button type="button" className="edit-cut" onClick={discardVideo} disabled={!!videoAction}>
+        {versions.every(video => video.saved) ? 'Done' : 'Edit lyrics or background'}
+      </button>
+      {versions.some(video => !video.saved) && <small className="studio-hint">Save any versions you want to keep before editing.</small>}
       {savedToPhotos && <span className="sr-only" role="status">Video saved to Photos.</span>}
       {error && <p role="alert">{error}</p>}
     </section>}
-    <form onSubmit={sing} hidden={!!videoResult || makingVideo}>
-      <h1><svg viewBox="0 0 40 40" aria-hidden="true">
-        <path d="M4 18v5M12 10v21M20 5v30M28 13v14M36 17v6"
-          fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
-      </svg>Ditty</h1>
+    <form className="studio-editor" onSubmit={sing} hidden={!!videoResult || makingVideo || !!statistics}>
+      <div className="studio-switch" role="group" aria-label="Editor options">
+        <button type="button" aria-pressed={editorPanel === 'lyrics'} onClick={() => setEditorPanel('lyrics')}>Song &amp; lyrics</button>
+        <button type="button" aria-pressed={editorPanel === 'background'} onClick={() => setEditorPanel('background')}>Background</button>
+      </div>
+      <div className="studio-panel" hidden={editorPanel !== 'lyrics'}>
       <div className="song-heading">
         <label htmlFor="song">Song</label>
         <button type="button" className="preview-toggle" onClick={togglePreview}
@@ -267,16 +337,27 @@ export default function App() {
       <label>Lyrics
         <textarea name="text" required maxLength={240} disabled={busy || exporting}
           aria-describedby={lyricLimit ? 'lyric-limit' : undefined}
-          placeholder="Type your own words…" rows={4} />
+          onInvalid={event => {
+            if (editorPanel !== 'lyrics') {
+              event.preventDefault()
+              const field = event.currentTarget
+              setEditorPanel('lyrics')
+              requestAnimationFrame(() => field.focus())
+            }
+          }} placeholder="Type your own words…" rows={4} />
         {lyricLimit && <small id="lyric-limit">Up to {lyricLimit} syllables for this tune</small>}
       </label>
+      </div>
+      <div className="studio-panel" hidden={editorPanel !== 'background'}>
+        <p className="studio-hint">Add your own media or use the animated text background.</p>
       <MediaControls media={media} duration={song ? duration : 20} timingKnown={!!song} videoLength={videoLength}
         disabled={busy || exporting} />
+      </div>
       <button disabled={busy || exporting || !songs.length}>
         {busy ? 'Making your song…' :
           onPhone ? 'Make video' : <><span aria-hidden="true">▶</span> Sing</>}
       </button>
-      {error && <p role="alert">{error}</p>}
+      {!videoResult && error && <p role="alert">{error}</p>}
     </form>
   </main>
 }

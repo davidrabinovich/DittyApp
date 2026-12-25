@@ -77,7 +77,7 @@ function lyricLines(text, matches, words, sizes, pauses) {
   return repeat(lines, passes)
 }
 
-function distribute(lines, phrases) {
+function distribute(lines, phrases, pauses = []) {
   const words = lines.flat()
   const boundaries = new Set(cumulative(lines.map(line => line.length)))
   const syllables = [0, ...cumulative(words.map(word => word.syllables.length))]
@@ -111,6 +111,8 @@ function distribute(lines, phrases) {
       let cost = tail.cost + (load - density * beats[i]) ** 2
       cost += 2 * Math.max(0, load - counts[i]) ** 2
       if (!boundaries.has(end)) cost += 6
+      // Break rhythmic ties with learned breaths, favoring longer closing notes.
+      if (end < words.length && pauses.length) cost -= 0.001 * pauses[end] * Math.min(1.5, final(phrases[i])[1])
       if (end < words.length && dependentEndings.has(words[end - 1].text.toLowerCase())) cost += 24
       if (cost < choice.cost) choice = { cost, lines: [words.slice(start, end), ...tail.lines] }
     }
@@ -183,17 +185,60 @@ function fillShortClip(score, lines, pauses, connectors, unfinished) {
 
 // A conjunction after a single name often joins the subject. Without a
 // stronger break, fit complete passes to the existing musical phrases.
-function completePasses(score, words) {
+function fitLine(line, phrase) {
+  const round = value => Number(value.toFixed(6))
+  const start = phrase[0][0]
+  const relative = phrase.map(([at, d, key]) => [round(at - start), round(d), key])
+  return fit(line.flatMap(word => word.syllables), relative)
+}
+
+function completePasses(score, words, pauses) {
+  function select(phrases) {
+    const balanced = distribute([words], phrases)
+    const learned = distribute([words], phrases, pauses)
+    if (balanced.every((line, i) => line.length === learned[i].length)) return balanced
+    function risks(lines) {
+      let rushed = 0, held = 0
+      lines.forEach((line, i) => {
+        const { parts, notes } = fitLine(line, phrases[i])
+        let end = final(notes)[0] + final(notes)[1]
+        for (let j = parts.length - 1; j >= 0; j--) {
+          if (!parts[j]) continue
+          const seconds = (end - notes[j][0]) * 60 / score.bpm
+          if (seconds < 0.18) rushed++
+          if (seconds > 1.5) held++
+          end = notes[j][0]
+        }
+      })
+      return [rushed, held]
+    }
+    const limits = risks(balanced)
+    return risks(learned).every((n, i) => n <= limits[i]) ? learned : balanced
+  }
   const phrases = score.phrases
   const middle = Math.floor(phrases.length / 2)
   const halves = [phrases.slice(0, middle), phrases.slice(middle)]
   if (halves.every(half => noteCount(half) + half.length >= syllableCount(words))) {
-    return halves.flatMap(half => distribute([words], half))
+    return halves.flatMap(select)
   }
-  return distribute([words], phrases)
+  return select(phrases)
 }
 
 function arrange(song, entry, lines, words, pauses, pauseModel, text) {
+  // Both tunes have eight bars plus a two-bar pickup repeat. A full hook
+  // can use the held cadence instead of sustaining a name across two bars.
+  const count = syllableCount(words)
+  if ((song === 'row' || song === 'macdonald') && count >= 5 && count <= 7 && words.length >= 2) {
+    const { bpm, chords, phrases } = entry.score
+    const hookLines = phrases.map(() => words)
+    if (song === 'row') {
+      // Share one hook between the two fast one-bar 'merrily' runs.
+      hookLines.splice(2, 2, ...distribute([words], phrases.slice(2, 4), pauses))
+    }
+    const shifted = phrases.map(phrase => phrase.map(([at, d, pitch]) => [at + 8, d, pitch]))
+    return { score: { bpm, chords: [...chords.slice(0, 2), ...chords], phrases: [phrases[0], ...shifted] },
+      lines: [words, ...hookLines] }
+  }
   const connectors = new Set(pauseModel.connectors)
   const unfinished = new Set([...pauseModel.unfinished, ...connectors])
   const canRepeatOpening = /[,;:.!?\n]\s*\S/.test(text) || words.some((word, i) =>
@@ -201,7 +246,7 @@ function arrange(song, entry, lines, words, pauses, pauseModel, text) {
   if (!canRepeatOpening && syllableCount(words) > 10 && words.length >= entry.score.phrases.length) {
     const full = entry.score
     const { score } = fillShortClip(full, distribute([words], full.phrases), pauses, connectors, unfinished)
-    if (words.length >= score.phrases.length) return { score, lines: completePasses(score, words) }
+    if (words.length >= score.phrases.length) return { score, lines: completePasses(score, words, pauses) }
   }
   if (song === 'saints') {
     const response = saintsResponse(entry.score, words, pauses, connectors, unfinished)
@@ -298,15 +343,17 @@ export function planClip(catalog, song, text, pronounce) {
   if (count <= 2) {
     score.phrases.forEach((phrase, i) => {
       const seconds = sum(phrase.map(note => note[1])) * 60 / score.bpm
-      if (seconds > 3 && phrase.length >= 2 * count) lines[i] = repeat(words, 2)
+      if (seconds > 3 && phrase.length >= 2 * count) {
+        // Two more syllables can share the sustained closing note.
+        const chant = words.length === 2 && phrase.length >= 5 && final(phrase)[1] * 60 / score.bpm > 1.5
+        lines[i] = repeat(words, chant && (song === 'row' || song === 'macdonald') ? 3 : 2)
+      }
     })
   }
-  const round = value => Number(value.toFixed(6))
   const cues = []
   const groups = score.phrases.map((phrase, i) => {
     const start = phrase[0][0]
-    const relative = phrase.map(([at, d, key]) => [round(at - start), round(d), key])
-    const { parts, notes } = fit(lines[i].flatMap(word => word.syllables), relative)
+    const { parts, notes } = fitLine(lines[i], phrase)
     const starts = notes.filter((_, index) => parts[index]).map(note => note[0])
     starts.push(final(notes)[0] + final(notes)[1])
     let index = 0

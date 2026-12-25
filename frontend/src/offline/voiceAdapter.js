@@ -7,13 +7,28 @@ function phraseText(parts) {
 }
 
 // Notes can differ while the voice model sees exactly the same phonemes.
-// Keep its output only for this render. Each melody still gets its own pitch and timing.
+// Only cache speech before the tune-specific pitch and timing are applied.
 export function createPhraseReader(voice, infer = inferSpeech) {
   const readings = new Map()
   return async parts => {
     const text = phraseText(parts)
-    if (!readings.has(text)) readings.set(text, await infer(voice, parts))
+    if (!readings.has(text)) {
+      const speech = await infer(voice, parts)
+      // Keep memory bounded even when every tune splits the same words differently.
+      if (readings.size >= 20) readings.delete(readings.keys().next().value)
+      readings.set(text, speech)
+    }
     return readings.get(text)
+  }
+}
+
+export function createLyricReader(prepare, infer = inferSpeech) {
+  let last
+  return async (text, voice) => {
+    if (last?.voice === voice && last.text === text) return last
+    const pronounce = await prepare(text, voice.vocab)
+    last = { voice, text, pronounce, readPhrase: createPhraseReader(voice, infer) }
+    return last
   }
 }
 

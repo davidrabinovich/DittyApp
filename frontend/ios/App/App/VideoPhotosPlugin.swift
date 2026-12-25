@@ -16,8 +16,59 @@ public class VideoPhotosPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "VideoPhotosPlugin"
     public let jsName = "VideoPhotos"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "encode", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelEncode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveVideo", returnType: CAPPluginReturnPromise)
     ]
+
+    private let queue = DispatchQueue(label: "video.ditty.encoder", qos: .userInitiated)
+    private let lock = NSLock()
+    private var jobs: [String: OfflineEncoder] = [:]
+
+    @objc func encode(_ call: CAPPluginCall) {
+        guard let id = call.getString("id") else {
+            call.reject("Missing export ID.")
+            return
+        }
+        let encoder = OfflineEncoder()
+        lock.lock()
+        guard jobs[id] == nil else {
+            lock.unlock()
+            call.reject("Export ID already in use.")
+            return
+        }
+        jobs[id] = encoder
+        lock.unlock()
+        queue.async {
+            defer {
+                self.lock.lock()
+                self.jobs[id] = nil
+                self.lock.unlock()
+            }
+            do {
+                let data = try JSONSerialization.data(withJSONObject: call.options as NSDictionary)
+                let plan = try JSONDecoder().decode(EncodePlan.self, from: data)
+                let url = try encoder.write(plan) { progress in
+                    self.notifyListeners("encodingProgress", data: ["id": id, "progress": progress])
+                }
+                call.resolve(["uri": url.absoluteString])
+            } catch is CancellationError {
+                call.reject("Video export cancelled.", "EXPORT_CANCELLED")
+            } catch {
+                call.reject(error.localizedDescription, "EXPORT_FAILED", error)
+            }
+        }
+    }
+
+    @objc func cancelEncode(_ call: CAPPluginCall) {
+        if let id = call.getString("id") {
+            lock.lock()
+            let encoder = jobs[id]
+            lock.unlock()
+            encoder?.cancel()
+        }
+        call.resolve()
+    }
 
     static func removeAbandonedExports() {
         let files = FileManager.default
@@ -25,8 +76,9 @@ public class VideoPhotosPlugin: CAPPlugin, CAPBridgedPlugin {
               let entries = try? files.contentsOfDirectory(
                 at: cache, includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles
               ) else { return }
-        for file in entries where file.lastPathComponent.hasPrefix("davids-ditty-")
-                && ["mp4", "webm"].contains(file.pathExtension.lowercased()) {
+        for file in entries where file.lastPathComponent.hasPrefix("ditty-input-")
+                || (file.lastPathComponent.hasPrefix("davids-ditty-")
+                    && ["mp4", "webm"].contains(file.pathExtension.lowercased())) {
             if (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
                 try? files.removeItem(at: file)
             }

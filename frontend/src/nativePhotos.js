@@ -1,9 +1,10 @@
 import { registerPlugin } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 
-const VideoPhotos = registerPlugin('VideoPhotos')
+export const VideoPhotos = registerPlugin('VideoPhotos')
 
-export async function withCachedVideo({ blob, extension }, handleFile) {
+export async function withCachedVideo({ blob, extension, uri }, handleFile) {
+  if (uri && extension === 'mp4') return handleFile(uri)
   if (extension !== 'mp4' || !blob.size) throw new Error('The finished MP4 is unavailable.')
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader()

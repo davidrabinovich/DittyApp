@@ -6,9 +6,10 @@ import { mixBacking, planBacking } from './backing.js'
 import { phraseFrames, shapePhrase } from './phraseAudio.js'
 import { planClip } from './planClip.js'
 import { preparePronouncer } from './pronunciation.js'
-import { createPhraseReader } from './voiceAdapter.js'
+import { createLyricReader } from './voiceAdapter.js'
 
 const nativeAudio = registerPlugin('SingingAudio')
+const readLyrics = createLyricReader(preparePronouncer)
 let catalogPromise
 let voicePromise
 
@@ -128,13 +129,12 @@ export async function singLocally({ song, text }, onStage = () => {}, visibility
 export async function renderLocalSong({ catalog, voice, audio, song, text, onStage = () => {}, visibility }) {
   await waitForForeground(visibility)
   onStage('Preparing lyrics', 0.12)
-  const pronounce = await withDeadline(preparePronouncer(text, voice.vocab), 'Preparing lyrics', 30_000, { visibility })
+  const { pronounce, readPhrase } = await withDeadline(readLyrics(text, voice), 'Preparing lyrics', 30_000, { visibility })
   await waitForForeground(visibility)
   const score = planClip(catalog, song, text, pronounce)
   onStage('Making the backing track', 0.20)
   const backing = await withDeadline(localBacking(audio, song, score, visibility), 'Making the backing track', 60_000, { visibility })
   const voiceTrack = new Float64Array(backing.length / 2)
-  const readPhrase = createPhraseReader(voice)
   const clips = new Map()
   for (const [index, group] of score.groups.entries()) {
     const key = JSON.stringify([group.parts, group.notes])

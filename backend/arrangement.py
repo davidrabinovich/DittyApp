@@ -4,6 +4,7 @@ import re
 from functools import lru_cache
 from itertools import accumulate, chain, pairwise
 
+from phrasing import fit
 from prosody import boundary_scores
 from scores import score
 
@@ -59,7 +60,7 @@ def cut(song, count):
     return bpm, bars, sections
 
 
-def distribute(lines, phrases):
+def distribute(lines, phrases, pauses=None):
     """Preserve existing boundaries where possible, balancing syllables per beat."""
     words = list(chain.from_iterable(lines))
     boundaries = set(accumulate(map(len, lines)))
@@ -93,6 +94,9 @@ def distribute(lines, phrases):
             cost += 2 * max(0, load - counts[i]) ** 2
             if j not in boundaries:
                 cost += 6
+            # Break rhythmic ties with learned breaths, favoring longer closing notes.
+            if pauses and j < len(words):
+                cost -= 0.001 * pauses.get(j, 0) * min(1.5, phrases[i][-1][1])
             if j < len(words) and words[j - 1].text.lower() in DEPENDENT_ENDINGS:
                 cost += 24
             if cost < choice[0]:
@@ -229,19 +233,50 @@ def saints_response(lines, text):
         return layout, [words[:end], words[:end], *tail]
 
 
-def complete_passes(phrases, words):
+def complete_passes(phrases, words, pauses, bpm):
+    def select(section):
+        balanced = distribute([words], section)
+        learned = distribute([words], section, pauses)
+        if balanced == learned:
+            return balanced
+
+        def risks(lines):
+            rushed = held = 0
+            for line, phrase in zip(lines, section, strict=True):
+                relative = [(round(a - phrase[0][0], 6), round(d, 6), k) for a, d, k in phrase]
+                parts, notes = fit([s for word in line for s in word.syllables], relative)
+                starts = [note[0] for note, part in zip(notes, parts, strict=True) if part]
+                starts.append(notes[-1][0] + notes[-1][1])
+                for start, end in pairwise(starts):
+                    seconds = (end - start) * 60 / bpm
+                    rushed += seconds < 0.18
+                    held += seconds > 1.5
+            return rushed, held
+
+        return learned if all(a <= b for a, b in zip(risks(learned), risks(balanced))) else balanced
+
     middle = len(phrases) // 2
     halves = (phrases[:middle], phrases[middle:])
     count = sum(len(word.syllables) for word in words)
     if all(sum(map(len, half)) + len(half) >= count for half in halves):
-        return [line for half in halves for line in distribute([words], half)]
-    return distribute([words], phrases)
+        return [line for half in halves for line in select(half)]
+    return select(phrases)
 
 
 def arrange_clip(song, lines, text):
     words = written_words(lines)
     full = score(song)
-    if sum(len(word.syllables) for word in words) > 10 and len(words) >= len(full[2]):
+    count = sum(len(word.syllables) for word in words)
+    # Repeat the full hook on each two-bar phrase and share one pass
+    # across the two fast one-bar runs in Row.
+    if song in {"row", "macdonald"} and 5 <= count <= 7 and len(words) >= 2:
+        bpm, chords, phrases = full
+        hook_lines = [words] * len(phrases)
+        if song == "row":
+            hook_lines[2:4] = distribute([words], phrases[2:4], boundary_scores(text))
+        shifted = [[(at + 8, d, pitch) for at, d, pitch in phrase] for phrase in phrases]
+        return (bpm, chords[:2] + chords, [phrases[0], *shifted]), [words, *hook_lines]
+    if count > 10 and len(words) >= len(full[2]):
         pauses = boundary_scores(text)
         # A conjunction after just a name can join the subject, not two clauses.
         can_repeat = re.search(r"[,;:.!?\n]\s*\S", text) or any(
@@ -251,13 +286,12 @@ def arrange_clip(song, lines, text):
         if not can_repeat:
             layout, _ = fill_short_clip(full, distribute([words], full[2]), text)
             if len(words) >= len(layout[2]):
-                return layout, complete_passes(layout[2], words)
+                return layout, complete_passes(layout[2], words, pauses, layout[0])
 
     if song == "saints":
         response = saints_response(lines, text)
         if response is not None:
             return response
-    count = sum(len(word.syllables) for word in words)
     # Retain the answer and contrasting sections when the whole tune fits.
     if (all(line is lines[0] for line in lines) and 240 * len(full[1]) / full[0] >= 17
             and all(count <= len(phrase) + 1 for phrase in full[2])):
@@ -270,5 +304,6 @@ def arrange_clip(song, lines, text):
         for i, phrase in enumerate(phrases):
             seconds = sum(note[1] for note in phrase) * 60 / bpm
             if seconds > 3 and len(phrase) >= 2 * count:
-                lines[i] = words * 2
+                chant = len(words) == 2 and len(phrase) >= 5 and phrase[-1][1] * 60 / bpm > 1.5
+                lines[i] = words * (3 if chant and song in {"row", "macdonald"} else 2)
     return layout, lines

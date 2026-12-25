@@ -1,7 +1,7 @@
 import { cueAt } from './timeline.js'
 
-export function exportFrame(song, time) {
-  const index = cueAt(song.words, time)
+export function exportFrame(song, time, ended = false) {
+  const index = cueAt(song.words, time, ended)
   const finale = index === song.words.length
   const word = song.words[index]
   return {
