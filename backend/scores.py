@@ -1,5 +1,8 @@
 """Short vocal arrangements. Each line ends with a small breath."""
 
+import classical_scores
+import popular_scores
+
 SONGS = {
     "saints": "When the Saints Go Marching In",
     "twinkle": "Twinkle, Twinkle, Little Star",
@@ -11,6 +14,8 @@ SONGS = {
     "row": "Row, Row, Row Your Boat",
     "yankee": "Yankee Doodle",
     "macdonald": "Old MacDonald Had a Farm",
+    **classical_scores.SONGS,
+    **popular_scores.SONGS,
 }
 
 # Lowercase g, a and b are below middle C. Lowercase c is an octave above it.
@@ -30,6 +35,10 @@ PITCH = {
 
 def score(song):
     """Return tempo, chords per bar, and lines of (absolute beat, length, MIDI)."""
+    if song in classical_scores.SONGS:
+        return classical_scores.score(song)
+    if song in popular_scores.SONGS:
+        return popular_scores.score(song)
     phrases = []
     beat = 0
 

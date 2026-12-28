@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 from music import BANK, accompaniment
-from scores import score
+from scores import SONGS, score
 from tinysoundfont import Synth
 
 LIBRARY = os.environ.get("DITTY_BACKING_TEST_LIBRARY")
@@ -55,7 +55,7 @@ class NativeBacking(unittest.TestCase):
         cls.render.restype = c.c_int32
 
     def test_desktop_stem_parity(self):
-        for song in ("saints", "joy", "row"):
+        for song in SONGS:
             plan = accompaniment(song, score(song))
             rate, frames = plan["sampleRate"], plan["frames"]
             samples_per_beat = 60 / plan["bpm"] * rate

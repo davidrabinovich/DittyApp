@@ -1,8 +1,21 @@
 // Schedule the existing instrumental arrangements from backend/music.py.
 // Event tuples are [beat, velocity, channel, MIDI key]. Zero velocity is note-off.
 const SAMPLE_RATE = 24000
-const CHORDS = { I: [36, [60, 64, 67]], IV: [41, [60, 65, 69]], V: [43, [59, 62, 67]] }
+const CHORDS = {
+  I: [36, [60, 64, 67]],
+  IV: [41, [60, 65, 69]],
+  V: [43, [59, 62, 67]],
+  i: [36, [60, 63, 67]],
+  bIII: [39, [58, 63, 67]],
+  bVI: [44, [60, 63, 68]],
+}
 const BANDS = {
+  valkyries: [60, 45, 48, 43, 'ride'],
+  funeral: [42, 0, 49, 43, 'orchestra'],
+  mountain: [70, 45, 48, 43, 'orchestra'],
+  entertainer: [0, 0, 45, 32, 'march'],
+  tell: [56, 45, 61, 58, 'march'],
+  ballgame: [16, 24, 48, 32, 'waltz'],
   saints: [56, 0, 61, 58, 'brass'],
   jingle: [10, 0, 48, 32, 'sleigh'],
   joy: [42, 45, 48, 43, 'orchestra'],
@@ -14,7 +27,15 @@ const BANDS = {
   yankee: [72, 105, 61, 58, 'march'],
   macdonald: [69, 105, 25, 32, 'country'],
 }
-const LEAD_LEVELS = { saints: 0.70, jacques: 0.62, yankee: 0.70, macdonald: 0.68 }
+const LEAD_LEVELS = {
+  valkyries: 0.79,
+  mountain: 0.82,
+  funeral: 0.73,
+  entertainer: 0.84,
+  tell: 0.69,
+  ballgame: 0.75,
+  saints: 0.70, jacques: 0.62, yankee: 0.70, macdonald: 0.68,
+}
 
 function eventOrder(a, b) {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]
@@ -49,6 +70,21 @@ function groupEvents(chords, style) {
   chords.forEach((chord, bar) => {
     const [low, triad] = CHORDS[chord]
     const start = bar * 4
+    if (style === 'ride' || style === 'waltz') {
+      // Three dotted pulses in 9/8, or two three-beat waltz measures.
+      const pulses = style === 'ride' ? 3 : 2
+      const span = 4 / pulses
+      for (const pitch of triad) note(2, start, 3.9, pitch, 65)
+      for (let i = 0; i < pulses; i++) {
+        const at = start + i * span
+        note(3, at, span * 0.82, low + (i === 1 ? 7 : 0), 105)
+        note(9, at, 0.2, 36, i ? 72 : 98)
+        for (const step of [1, 2]) {
+          note(1, at + step * span / 3, span / 4, triad[step], 79)
+        }
+      }
+      return
+    }
     const final = bar === chords.length - 1
     const pickup = !final && (bar % 2 !== 0 || bar === chords.length - 2)
     if (pickup) note(3, start + 3.5, 0.42, CHORDS[chords[bar + 1]][0] - 1, 98)
@@ -124,7 +160,7 @@ export function planBacking(song, score) {
     kit: { programs: { 9: 0 }, events: events.filter(event => event[2] === 9) },
     mix: {
       leadLevel: LEAD_LEVELS[song] ?? 0.91,
-      kitLevel: style === 'orchestra' ? 0.48 : 0.6,
+      kitLevel: ({ funeral: 0.20, mountain: 0.31, entertainer: 0.28, ballgame: 0.32, valkyries: 0.42 })[song] ?? (style === 'orchestra' ? 0.48 : 0.6),
       softenLead: style === 'brass',
     },
   }

@@ -11,9 +11,22 @@ from tinysoundfont import Synth
 
 RATE = 24000
 BANK = Path(__file__).parent / "models" / "GeneralUser-GS.sf2"
-CHORDS = {"I": (36, (60, 64, 67)), "IV": (41, (60, 65, 69)), "V": (43, (59, 62, 67))}
+CHORDS = {
+    "I": (36, (60, 64, 67)),
+    "IV": (41, (60, 65, 69)),
+    "V": (43, (59, 62, 67)),
+    "i": (36, (60, 63, 67)),
+    "bIII": (39, (58, 63, 67)),
+    "bVI": (44, (60, 63, 68)),
+}
 # Lead, rhythm, sustained harmony, bass and groove. GM programs start at zero.
 BANDS = {
+    "valkyries": (60, 45, 48, 43, "ride"),
+    "funeral": (42, 0, 49, 43, "orchestra"),
+    "mountain": (70, 45, 48, 43, "orchestra"),
+    "entertainer": (0, 0, 45, 32, "march"),
+    "tell": (56, 45, 61, 58, "march"),
+    "ballgame": (16, 24, 48, 32, "waltz"),
     "saints": (56, 0, 61, 58, "brass"),
     "jingle": (10, 0, 48, 32, "sleigh"),
     "joy": (42, 45, 48, 43, "orchestra"),
@@ -25,7 +38,15 @@ BANDS = {
     "yankee": (72, 105, 61, 58, "march"),
     "macdonald": (69, 105, 25, 32, "country"),
 }
-LEAD_LEVELS = {"saints": 0.70, "jacques": 0.62, "yankee": 0.70, "macdonald": 0.68}
+LEAD_LEVELS = {
+    "valkyries": 0.79,
+    "mountain": 0.82,
+    "funeral": 0.73,
+    "entertainer": 0.84,
+    "tell": 0.69,
+    "ballgame": 0.75,
+    "saints": 0.70, "jacques": 0.62, "yankee": 0.70, "macdonald": 0.68,
+}
 
 
 def play(events, programs, bpm, bars):
@@ -92,6 +113,19 @@ def accompaniment(song, arrangement):
     for bar, chord in enumerate(chords):
         low, triad = CHORDS[chord]
         start = bar * 4
+        if style in ("ride", "waltz"):
+            # Three dotted pulses in 9/8, or two three-beat waltz measures.
+            pulses = 3 if style == "ride" else 2
+            span = 4 / pulses
+            for pitch in triad:
+                note(2, start, 3.9, pitch, 65)
+            for i in range(pulses):
+                at = start + i * span
+                note(3, at, span * 0.82, low + (7 if i == 1 else 0), 105)
+                note(9, at, 0.2, 36, 72 if i else 98)
+                for step in (1, 2):
+                    note(1, at + step * span / 3, span / 4, triad[step], 79)
+            continue
         final = bar == len(chords) - 1
         pickup = not final and (bar % 2 or bar == len(chords) - 2)
         # Walk into the next root on the upbeat. The last measure resolves.
@@ -171,7 +205,8 @@ def accompaniment(song, arrangement):
         "kit": {"programs": {9: 0}, "events": sorted(e for e in events if e[2] == 9)},
         "mix": {
             "leadLevel": LEAD_LEVELS.get(song, 0.91),
-            "kitLevel": 0.48 if style == "orchestra" else 0.6,
+            "kitLevel": {"funeral": 0.20, "mountain": 0.31, "entertainer": 0.28,
+                         "ballgame": 0.32, "valkyries": 0.42}.get(song, 0.48 if style == "orchestra" else 0.6),
             "softenLead": style == "brass",
         },
     }

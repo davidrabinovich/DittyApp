@@ -1,4 +1,10 @@
 export const originals = {
+  valkyries: 'Clear the runway here we come, racing past the rising sun',
+  mountain: 'Something in the kitchen keeps on creeping closer to my pie',
+  funeral: 'We are gathered here today to say goodbye to my last slice of pizza',
+  entertainer: 'Everybody clap your hands, the dog is dancing with the band',
+  tell: 'Grab your coat and get your shoes, the bus is rolling down the hill',
+  ballgame: 'Take me out to the ball game, take me out with the crowd',
   saints: 'Oh when the saints go marching in, oh when the saints go marching in, oh how I want to be in that number, when the saints go marching in',
   twinkle: 'Twinkle twinkle little star, how I wonder what you are, up above the world so high, like a diamond in the sky, twinkle twinkle little star, how I wonder what you are',
   jingle: 'Jingle bells, jingle bells, jingle all the way, oh what fun it is to ride in a one horse open sleigh, jingle bells, jingle bells, jingle all the way, oh what fun it is to ride in a one horse open sleigh',

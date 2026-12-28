@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-
 from scores import SONGS, score
 from singer import SR, plan, render
 
@@ -91,7 +90,7 @@ class Arrangement(unittest.TestCase):
         self.assertLessEqual(len(audio) / SR, 20.01)
 
     def test_lengths_and_cadences_across_catalog(self):
-        from arrangement import arrange
+        from arrangement import EDITS, STANDARD, arrange
 
         for song in SONGS:
             sizes = list(map(len, score(song)[2]))
@@ -104,10 +103,14 @@ class Arrangement(unittest.TestCase):
                     if text == SHORT and song in ("saints", "mary", "london"):
                         self.assertLess(durations[-1], 15.5)
                     self.assertLessEqual(durations[-1], 20.01)
-                    self.assertEqual(phrases[-1][-1][2], 60)
+                    self.assertEqual(phrases[-1][-1][2], score(song)[2][-1][-1][2])
                     self.assertEqual(len(phrases), len(lines))
                     self.assertTrue(all(lines))
-                    for a, b in itertools.pairwise(phrases):
+                    for i, (a, b) in enumerate(itertools.pairwise(phrases)):
+                        rest = {("tell", 2): 1.14, ("ballgame", 1): 2 / 3}.get((song, i))
+                        if rest:
+                            self.assertAlmostEqual(b[0][0] - sum(a[-1][:2]), rest)
+                            continue
                         self.assertAlmostEqual(
                             b[0][0] - sum(a[-1][:2]), 0.2, delta=0.19
                         )
@@ -117,7 +120,10 @@ class Arrangement(unittest.TestCase):
                         self.assertEqual(
                             result, [w.text for line in original for w in line]
                         )
-            self.assertLess(durations[0], durations[-1])
+            if EDITS.get(song, STANDARD):
+                self.assertLess(durations[0], durations[-1])
+            else:
+                self.assertEqual(len(set(durations)), 1)
 
     def test_actual_lyric_limit_varies_by_melody(self):
         from arrangement import lyric_limit

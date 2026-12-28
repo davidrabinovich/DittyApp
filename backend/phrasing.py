@@ -99,7 +99,10 @@ def plan(text, sizes, pronounce, boundary_scores=None, *, max_syllables=64):
 def fit(line, notes):
     """Subdivide long beats for extra syllables or sing several notes per vowel."""
     notes = list(notes)
-    while len(notes) < len(line):
+    # Reserve quick passing notes for vowel motion. Divide longer holds
+    # first when too few attacks remain for the consonants.
+    passing = sum(d < 0.25 for _, d, _ in notes)
+    while len(notes) < len(line) + passing:
         i = max(
             range(len(notes)),
             key=lambda k: notes[k][1] * (0.76 if k == len(notes) - 1 else 1),
@@ -136,6 +139,8 @@ def fit(line, notes):
             span += notes[end - 1][1]
             cost, rest = place(i + 1, end)
             cost += (span / scale - weights[i]) ** 2
+            if span < 0.25:
+                cost += 12
             if line[i] in weak:
                 cost += 6 * max(0, span - 0.65) ** 2
             # Keep the earlier boundary on floating-point ties across runtimes.

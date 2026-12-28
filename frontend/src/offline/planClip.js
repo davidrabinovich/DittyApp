@@ -265,13 +265,26 @@ function arrange(song, entry, lines, words, pauses, pauseModel, text) {
   const choose = count => entry.shortArrangements.find(variant => variant.maxLines >= count)?.score ?? entry.score
   const variant = entry.shortArrangements.find(({ maxLines, score }) =>
     total >= 20 && maxLines <= lines.flat().length && Math.abs(noteCount(score.phrases) - total) <= 1)
-  const score = variant?.score ?? choose(lines.length)
+  let score = variant?.score ?? choose(lines.length)
+  // Share a long word across consecutive phrases, retaining every note and rest.
+  const crowded = count > 10 && words.length < score.phrases.length && total > 0.85 * noteCount(score.phrases)
+  if (!entry.shortArrangements.length && (lines.flat().length < score.phrases.length || crowded)) {
+    const { phrases } = score
+    const passes = Math.max(1, Math.floor(noteCount(phrases) * (crowded ? 0.85 : 1) / count))
+    lines = Array(passes).fill(words)
+    const groups = Math.min(phrases.length, passes * words.length)
+    const edge = i => Math.round(i * phrases.length / groups)
+    score = { ...score, phrases: Array.from({ length: groups }, (_, i) =>
+      phrases.slice(edge(i), edge(i + 1)).flat()) }
+  }
   return fillShortClip(score, distribute(lines, score.phrases), pauses, connectors, unfinished)
 }
 
 function fit(syllables, originalNotes) {
   const notes = [...originalNotes]
-  while (notes.length < syllables.length) {
+  // Keep quick passing notes on the same vowel and split longer holds first.
+  const passing = notes.filter(note => note[1] < 0.25).length
+  while (notes.length < syllables.length + passing) {
     let chosen = 0
     let best = -Infinity
     notes.forEach((note, i) => {
@@ -306,6 +319,7 @@ function fit(syllables, originalNotes) {
       span += notes[end - 1][1]
       const tail = place(i + 1, end)
       let cost = tail.cost + (span / scale - weights[i]) ** 2
+      if (span < 0.25) cost += 12
       if (shortConnectors.has(syllables[i])) cost += 6 * Math.max(0, span - 0.65) ** 2
       // Keep the earlier boundary on floating-point ties across runtimes.
       if (cost < best.cost - 1e-10) {
@@ -343,7 +357,9 @@ export function planClip(catalog, song, text, pronounce) {
   if (count <= 2) {
     score.phrases.forEach((phrase, i) => {
       const seconds = sum(phrase.map(note => note[1])) * 60 / score.bpm
-      if (seconds > 3 && phrase.length >= 2 * count) {
+      if (count === 1 && !entry.shortArrangements.length && seconds > 2.4) {
+        lines[i] = repeat(words, seconds > 4 ? 3 : 2)
+      } else if (seconds > 3 && phrase.length >= 2 * count) {
         // Two more syllables can share the sustained closing note.
         const chant = words.length === 2 && phrase.length >= 5 && final(phrase)[1] * 60 / score.bpm > 1.5
         lines[i] = repeat(words, chant && (song === 'row' || song === 'macdonald') ? 3 : 2)

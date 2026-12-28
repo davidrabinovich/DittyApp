@@ -11,6 +11,9 @@ from scores import score
 # Musical edits retain a recognizable opening and the resolving cadence.
 # Each selected phrase carries its original bars and harmony.
 EDITS = {
+    # These excerpts already fit a single clip. Keep pickups and answers intact.
+    "valkyries": {}, "mountain": {}, "funeral": {},
+    "entertainer": {}, "tell": {}, "ballgame": {},
     "saints": {3: (0, 2, 3)},
     "twinkle": {4: (0, 1, 2, 5), 5: (0, 1, 2, 4, 5)},
     "jingle": {4: (4, 5, 6, 7), 6: (0, 1, 4, 5, 6, 7)},
@@ -130,6 +133,18 @@ def arrange(song, lines):
             count = size
             break
     bpm, chords, phrases = cut(song, count)
+    # A long word can span several musical phrases. Group consecutive
+    # phrases for the singer without changing any attack or rest.
+    words = written_words(lines)
+    syllables = sum(len(w.syllables) for w in words)
+    crowded = syllables > 10 and len(words) < len(phrases) and total > 0.85 * sum(map(len, phrases))
+    if not EDITS.get(song, STANDARD) and (sum(map(len, lines)) < len(phrases) or crowded):
+        # Leave room for consonants when several long words meet a fast run.
+        passes = max(1, int(sum(map(len, phrases)) * (0.85 if crowded else 1) / syllables))
+        lines = [words] * passes
+        groups = min(len(phrases), passes * len(words))
+        edges = [int(i * len(phrases) / groups + 0.5) for i in range(groups + 1)]
+        phrases = [list(chain.from_iterable(phrases[a:b])) for a, b in pairwise(edges)]
     lines = distribute(lines, phrases)
     return (bpm, chords, phrases), lines
 
@@ -303,7 +318,9 @@ def arrange_clip(song, lines, text):
         bpm, _, phrases = layout
         for i, phrase in enumerate(phrases):
             seconds = sum(note[1] for note in phrase) * 60 / bpm
-            if seconds > 3 and len(phrase) >= 2 * count:
+            if count == 1 and not EDITS.get(song, STANDARD) and seconds > 2.4:
+                lines[i] = words * (3 if seconds > 4 else 2)
+            elif seconds > 3 and len(phrase) >= 2 * count:
                 chant = len(words) == 2 and len(phrase) >= 5 and phrase[-1][1] * 60 / bpm > 1.5
                 lines[i] = words * (3 if chant and song in {"row", "macdonald"} else 2)
     return layout, lines

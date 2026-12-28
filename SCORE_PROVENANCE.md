@@ -1,5 +1,7 @@
 # Score and audio provenance
 
+For the six additions see [Wagner, Grieg and Chopin](CLASSICAL_SOURCES.md) and [Joplin, Rossini and Von Tilzer](POPULAR_SOURCES.md). The review below covers the original ten tunes.
+
 Reviewed December 24, 2026. This is the source ledger for the ten existing songs in `backend/scores.py`. It documents what can be checked today and what remains open for a public release. The repository does not record which edition was consulted when the original note arrays were written. The references below are independent historical comparisons, and no Zya export was used as evidence of a score's source or license.
 
 **Scope.** The U.S. Copyright Office identifies works published in the United States before January 1, 1931, as public domain in 2026. Recordings have different protection periods. Use an identified public-domain edition or an appropriate license, and keep the underlying score, the app's arrangement, the generated recording, and the instrument and voice sources separate in the rights record. Recheck the rules in each launch territory. [Copyright terms](https://www.copyright.gov/what-is-copyright/) · [Composition and recording rights](https://www.copyright.gov/circs/circ56a.pdf) · [Historic recordings](https://www.copyright.gov/music-modernization/faq.html)

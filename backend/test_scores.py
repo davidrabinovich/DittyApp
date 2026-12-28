@@ -18,14 +18,20 @@ class Scores(unittest.TestCase):
             "row": [60, 60, 60, 62],
             "yankee": [60, 60, 62, 64],
             "macdonald": [60, 60, 60, 55],
+            "valkyries": [55, 60, 55, 60],
+            "mountain": [60, 62, 63, 65],
+            "funeral": [60, 60, 60, 60],
+            "entertainer": [62, 63, 64, 72],
+            "tell": [55, 55, 55, 55],
+            "ballgame": [60, 72, 69, 67],
         }
         self.assertEqual(set(SONGS), set(openings))
         for song, opening in openings.items():
             with self.subTest(song=song):
                 _, _, lines = score(song)
                 self.assertEqual([note[2] for note in lines[0][:4]], opening)
-                self.assertEqual(lines[-1][-1][2], 60)
-                self.assertTrue(all(5 <= len(line) <= 10 for line in lines))
+                self.assertEqual(lines[-1][-1][2], 72 if song in {"ballgame", "entertainer"} else 60)
+                self.assertTrue(all(5 <= len(line) <= (11 if song == "tell" else 10) for line in lines))
 
     def test_timing(self):
         for song in SONGS:
